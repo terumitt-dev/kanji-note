@@ -63,3 +63,7 @@ test('個別の時間は、まとめて設定した時間より優先する', ()
 test('時間の選択肢は 10:00 から 23:30 まで', () => {
   expect([TIME_OPTIONS[0], TIME_OPTIONS.at(-1), TIME_OPTIONS.length]).toEqual(['10:00', '23:30', 28])
 })
+
+test('説明ページを開ける', () => {
+  expect(parseRoute('#/about')).toEqual({ page: 'about' })
+})

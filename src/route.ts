@@ -3,10 +3,11 @@ import { useEffect, useState } from 'react'
 type EventPage = 'vote' | 'admin' | 'money'
 const PATHS: Record<EventPage, string> = { vote: '/e', admin: '/admin', money: '/money' }
 
-export type Route = { page: 'home' } | { page: EventPage; gasId: string; eventId: string }
+export type Route = { page: 'home' } | { page: 'about' } | { page: EventPage; gasId: string; eventId: string }
 
 export function parseRoute(hash: string): Route {
   const [path, query = ''] = hash.replace(/^#/, '').split('?')
+  if (path === '/about') return { page: 'about' }
   const params = new URLSearchParams(query)
   const gasId = params.get('g')
   const eventId = params.get('e')
