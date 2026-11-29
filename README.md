@@ -49,6 +49,12 @@ PR と `main` への push では、Drone CI が lint、テスト、ビルドを�
 | `tests/` | テスト |
 | `docs/` | 利用者向けマニュアル |
 
+### 公開
+
+GitHub Pages への公開は、GitHub Actions の「Pages に公開」を `main` で手動実行する (`.github/workflows/pages.yml`)。マージしただけでは公開されない。初回は、リポジトリの Settings → Pages で、公開元を「GitHub Actions」にする。
+
+公開する URL (ドメイン) を後から変えると、各自のブラウザに保存した幹事の設定、回答を直すための情報、集金データは引き継がれず、配った招待状の URL も変わる。
+
 ### 本物の Apps Script での確認状況
 
 | 項目 | 状況 |
