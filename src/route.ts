@@ -1,21 +1,22 @@
 import { useEffect, useState } from 'react'
 
-export type Route = { page: 'home' } | { page: 'vote' | 'admin'; gasId: string; eventId: string }
+type EventPage = 'vote' | 'admin' | 'money'
+const PATHS: Record<EventPage, string> = { vote: '/e', admin: '/admin', money: '/money' }
+
+export type Route = { page: 'home' } | { page: EventPage; gasId: string; eventId: string }
 
 export function parseRoute(hash: string): Route {
   const [path, query = ''] = hash.replace(/^#/, '').split('?')
   const params = new URLSearchParams(query)
   const gasId = params.get('g')
   const eventId = params.get('e')
-  if ((path === '/e' || path === '/admin') && gasId && eventId) {
-    return { page: path === '/e' ? 'vote' : 'admin', gasId, eventId }
-  }
+  const page = (Object.keys(PATHS) as EventPage[]).find((key) => PATHS[key] === path)
+  if (page && gasId && eventId) return { page, gasId, eventId }
   return { page: 'home' }
 }
 
-export function eventHash(page: 'vote' | 'admin', gasId: string, eventId: string): string {
-  const path = page === 'vote' ? '/e' : '/admin'
-  return `#${path}?${new URLSearchParams({ g: gasId, e: eventId })}`
+export function eventHash(page: EventPage, gasId: string, eventId: string): string {
+  return `#${PATHS[page]}?${new URLSearchParams({ g: gasId, e: eventId })}`
 }
 
 export function useRoute(): Route {

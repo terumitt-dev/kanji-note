@@ -8,6 +8,9 @@
   input {
     @apply w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-base;
   }
+  textarea {
+    @apply w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-base;
+  }
   select {
     @apply min-h-11 rounded-lg border border-stone-300 bg-white px-3 py-2 text-base;
   }
