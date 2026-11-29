@@ -36,6 +36,8 @@ npm run build
 
 開発サーバーには、`gas/Code.js` を Node で動かす偽の GAS が含まれる。
 幹事の画面で URL に `mock`、鍵に `dev-owner-key` を入れる。データはサーバーを止めると消える。
+PR と `main` への push では、Drone CI が lint、テスト、ビルドを実行する (`.drone.yml`)。
+
 偽の GAS は本物の挙動をすべて再現するものではないため、`gas/` を変えたら本物でも確認する。
 
 | 場所 | 内容 |
