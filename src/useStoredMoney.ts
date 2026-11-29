@@ -30,17 +30,19 @@ export function useStoredMoney(gasId: string, eventId: string) {
     return () => removeEventListener('storage', onStorage)
   })
 
-  const update = (next: Money) => {
+  /** 変更を画面に反映する。ほかのタブと競合して受け付けなかったときは false。 */
+  const update = (next: Money): boolean => {
     // イベントが届く前に操作された場合に備えて、保存の直前にも確かめる。
     if (readStoredMoney(gasId, eventId) !== known.current) {
       reload(REJECTED)
-      return
+      return false
     }
     const saved = saveMoney(gasId, eventId, next)
     if (saved) known.current = readStoredMoney(gasId, eventId)
     setMoney(next)
     setSaveFailed(!saved)
     setNotice('')
+    return true
   }
 
   const clear = () => {

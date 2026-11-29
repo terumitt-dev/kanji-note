@@ -28,7 +28,7 @@ export function Money({ gasId, eventId }: { gasId: string; eventId: string }) {
     update({ ...money, members: money.members.map((m) => (m.id === id ? { ...m, ...patch } : m)) })
   const addMembers = (added: Pick<Member, 'name' | 'responseId'>[]) => {
     const members = added.map((a) => ({ ...a, id: randomId(), weight: 'normal' as const, paid: null }))
-    update({ ...money, members: [...money.members, ...members] })
+    return update({ ...money, members: [...money.members, ...members] })
   }
 
   const clear = () => {
@@ -172,7 +172,7 @@ function AddMembers({
   gasId: string
   eventId: string
   members: Member[]
-  onAdd: (added: Pick<Member, 'name' | 'responseId'>[]) => void
+  onAdd: (added: Pick<Member, 'name' | 'responseId'>[]) => boolean
 }) {
   const [text, setText] = useState('')
   const [votes, setVotes] = useState<{ dates: string[]; responses: VoteResponse[] } | null>(null)
@@ -233,8 +233,8 @@ function AddMembers({
         variant="sub"
         disabled={names.length === 0 || names.length > room}
         onClick={() => {
-          onAdd(names.map((name) => ({ name })))
-          setText('')
+          // 受け付けられなかったときは、入力し直さずに済むように残す。
+          if (onAdd(names.map((name) => ({ name })))) setText('')
         }}
       >
         追加する
