@@ -1,6 +1,12 @@
+# PR と main への push で、lint、テスト、ビルドを実行する。
+# デプロイはしないので、シークレットは使わない。
 kind: pipeline
 type: kubernetes
-name: base
+name: ci
+
+trigger:
+  event: [push, pull_request]
+  branch: [main]
 
 node_selector:
   node-role: drone
@@ -10,13 +16,23 @@ tolerations:
     effect: NoSchedule
 
 steps:
-  - name: no-op
-    image: alpine
+  # node_modules は作業ディレクトリに入るので、後のステップでも使える。
+  - name: install
+    image: node:24.22.3-alpine
     commands:
-      - echo "template repo - no build steps configured"
+      - npm ci --no-audit --no-fund
 
-# 各リポジトリでこのファイルをコピーして以下を追加
-# steps:
-#   - name: check-vars
-#   - name: setup-ecr-auth
-#   - name: build
+  - name: lint
+    image: node:24.22.3-alpine
+    commands:
+      - npm run lint
+
+  - name: test
+    image: node:24.22.3-alpine
+    commands:
+      - npm test
+
+  - name: build
+    image: node:24.22.3-alpine
+    commands:
+      - npm run build
