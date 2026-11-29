@@ -16,32 +16,23 @@ import {
   yen,
 } from '../money.ts'
 import { eventHash } from '../route.ts'
-import { loadEvents, loadMoney, loadOwner, removeMoney, saveMoney } from '../storage.ts'
+import { loadEvents, loadOwner } from '../storage.ts'
 import { useAsyncAction } from '../useAsyncAction.ts'
+import { useStoredMoney } from '../useStoredMoney.ts'
 
 export function Money({ gasId, eventId }: { gasId: string; eventId: string }) {
-  const [money, setMoney] = useState(() => loadMoney(gasId, eventId))
-  const [saveFailed, setSaveFailed] = useState(false)
+  const { money, update, clear: clearStored, saveFailed, notice } = useStoredMoney(gasId, eventId)
   const title = loadEvents().find((e) => e.gasId === gasId && e.eventId === eventId)?.title ?? '飲み会'
 
-  const update = (next: MoneyData) => {
-    setMoney(next)
-    setSaveFailed(!saveMoney(gasId, eventId, next))
-  }
   const updateMember = (id: string, patch: Partial<Member>) =>
     update({ ...money, members: money.members.map((m) => (m.id === id ? { ...m, ...patch } : m)) })
   const addMembers = (added: Pick<Member, 'name' | 'responseId'>[]) => {
     const members = added.map((a) => ({ ...a, id: randomId(), weight: 'normal' as const, paid: null }))
-    update({ ...money, members: [...money.members, ...members].slice(0, MAX_MEMBERS) })
+    update({ ...money, members: [...money.members, ...members] })
   }
 
   const clear = () => {
-    if (!confirm('この会の集金のデータを、すべて消しますか？ 元に戻せません。')) return
-    if (!removeMoney(gasId, eventId)) {
-      setSaveFailed(true)
-      return
-    }
-    setMoney(loadMoney(gasId, eventId))
+    if (confirm('この会の集金のデータを、すべて消しますか？ 元に戻せません。')) clearStored()
   }
 
   const summary = summarize(money)
@@ -55,6 +46,12 @@ export function Money({ gasId, eventId }: { gasId: string; eventId: string }) {
       <h2 className="text-xl font-bold">集金：{title}</h2>
       <p className="text-sm">集金の内容は、この端末のブラウザだけに保存します。スプレッドシートには送りません。ブラウザのデータを消すと、失われます。</p>
       {saveFailed && <ErrorText message="この端末に保存できませんでした。画面を閉じると、変更が失われます。" />}
+      {notice && (
+        // 下の方を操作していても気づけるように、画面の下に固定して表示する。
+        <p role="alert" className="fixed inset-x-4 bottom-4 z-10 mx-auto max-w-xl rounded-lg bg-amber-100 p-3 text-sm shadow-lg">
+          {notice}
+        </p>
+      )}
 
       <Card title="お会計">
         <label className="block text-sm">
@@ -193,6 +190,10 @@ function AddMembers({
 
   const imported = new Set(members.map((m) => m.responseId))
   const candidates = votes?.responses.filter((r) => r.answers[dateIndex] === 'yes' && !imported.has(r.responseId)) ?? []
+  const room = MAX_MEMBERS - members.length
+  const names = splitNames(text)
+  const tooMany = (count: number) =>
+    count > room ? `登録できるのは ${MAX_MEMBERS} 人までです。あと ${room} 人まで追加できます。` : ''
 
   return (
     <Card title="集める人を追加">
@@ -209,11 +210,12 @@ function AddMembers({
             </select>
           </label>
           <Button
-            disabled={candidates.length === 0}
+            disabled={candidates.length === 0 || candidates.length > room}
             onClick={() => onAdd(candidates.map((r) => ({ name: r.name, responseId: r.responseId })))}
           >
             ○の {candidates.length}人を追加
           </Button>
+          <ErrorText message={tooMany(candidates.length)} />
           <p className="text-sm">△の人や、投票していない人は、下の欄から追加してください。</p>
         </div>
       ) : (
@@ -226,11 +228,12 @@ function AddMembers({
         名前を入力 (改行や「、」で区切って、まとめて追加できます)
         <textarea rows={2} value={text} onChange={(e) => setText(e.target.value)} />
       </label>
+      <ErrorText message={tooMany(names.length)} />
       <Button
         variant="sub"
-        disabled={splitNames(text).length === 0 || members.length >= MAX_MEMBERS}
+        disabled={names.length === 0 || names.length > room}
         onClick={() => {
-          onAdd(splitNames(text).map((name) => ({ name })))
+          onAdd(names.map((name) => ({ name })))
           setText('')
         }}
       >

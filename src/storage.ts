@@ -1,4 +1,4 @@
-import { emptyMoney, type Money } from './money.ts'
+import { type Money, sanitizeMoney } from './money.ts'
 
 // localStorage は、プライベートモードなどで使えないことがあるので、必ず例外を受ける。
 function read<T>(key: string, fallback: T): T {
@@ -44,9 +44,18 @@ export const loadEditKey = (gasId: string, eventId: string) =>
 export const saveEditKey = (gasId: string, eventId: string, key: EditKey) =>
   write(`edit:${gasId}:${eventId}`, key)
 
-export function loadMoney(gasId: string, eventId: string): Money {
-  const saved = read<Money | null>(`money:${gasId}:${eventId}`, null)
-  return saved && Array.isArray(saved.members) ? saved : emptyMoney()
+export const moneyStorageKey = (gasId: string, eventId: string) => `kanji-note:money:${gasId}:${eventId}`
+
+export const loadMoney = (gasId: string, eventId: string) =>
+  sanitizeMoney(read<unknown>(`money:${gasId}:${eventId}`, null))
+
+/** 保存されている文字列そのもの。ほかのタブで変わっていないかを調べるために使う。 */
+export function readStoredMoney(gasId: string, eventId: string): string | null {
+  try {
+    return localStorage.getItem(moneyStorageKey(gasId, eventId))
+  } catch {
+    return null
+  }
 }
 export const saveMoney = (gasId: string, eventId: string, money: Money) => write(`money:${gasId}:${eventId}`, money)
 export const removeMoney = (gasId: string, eventId: string) => remove(`money:${gasId}:${eventId}`)

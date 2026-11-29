@@ -27,6 +27,32 @@ export type Money = { total: number; roundUnit: number; members: Member[] }
 
 export const emptyMoney = (): Money => ({ total: 0, roundUnit: 500, members: [] })
 
+const isYen = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= MAX_TOTAL
+
+/** 保存されていた内容を確かめる。壊れた項目は初期値にして、読めない人は除く。 */
+export function sanitizeMoney(value: unknown): Money {
+  const saved = (value ?? {}) as Partial<Record<keyof Money, unknown>>
+  const members = Array.isArray(saved.members) ? (saved.members as (Partial<Member> | null)[]) : []
+  return {
+    total: isYen(saved.total) ? saved.total : 0,
+    roundUnit: ROUND_UNITS.includes(saved.roundUnit as number) ? (saved.roundUnit as number) : 500,
+    members: members
+      .filter(
+        (m): m is Member =>
+          !!m && typeof m.id === 'string' && typeof m.name === 'string' && Object.hasOwn(WEIGHTS, m.weight ?? ''),
+      )
+      .slice(0, MAX_MEMBERS)
+      .map(({ id, name, weight, paid, responseId }) => ({
+        id,
+        name,
+        weight,
+        paid: isYen(paid) ? paid : null,
+        ...(typeof responseId === 'string' ? { responseId } : {}),
+      })),
+  }
+}
+
 /** 全角の数字やカンマを含む入力から、金額を取り出す。 */
 export function parseYen(input: string): number {
   const digits = input.normalize('NFKC').replace(/\D/g, '')

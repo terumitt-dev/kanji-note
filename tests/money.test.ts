@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { collectionMessage, type Member, type Money, parseYen, shares, splitNames, summarize, type Weight } from '../src/money.ts'
+import { collectionMessage, type Member, type Money, parseYen, sanitizeMoney, shares, splitNames, summarize, type Weight } from '../src/money.ts'
 
 const member = (name: string, weight: Weight = 'normal', paid: number | null = null): Member => ({ id: name, name, weight, paid })
 const money = (total: number, members: Member[], roundUnit = 500): Money => ({ total, roundUnit, members })
@@ -73,4 +73,30 @@ test('金額は、全角の数字やカンマ、「円」が混ざっても読�
 test('名前は改行や読点で分け、空は除き、20 文字までにする', () => {
   expect(splitNames('部長\nたろう、はなこ, じろう，\n\n')).toEqual(['部長', 'たろう', 'はなこ', 'じろう'])
   expect(splitNames('あ'.repeat(30))[0]).toHaveLength(20)
+})
+
+describe('保存されていた内容の確認', () => {
+  test('正しい内容はそのまま読める', () => {
+    const m = money(5000, [member('a', 'more', 3000), { ...member('b'), responseId: 'r1' }], 100)
+    expect(sanitizeMoney(JSON.parse(JSON.stringify(m)))).toEqual(m)
+  })
+
+  test.each([null, 1, 'x', [], {}, { members: 'x' }])('形が違えば空にする: %j', (value) => {
+    expect(sanitizeMoney(value)).toEqual({ total: 0, roundUnit: 500, members: [] })
+  })
+
+  test('壊れた金額や区分は、計算を崩さない値にする', () => {
+    const result = sanitizeMoney({
+      total: 'たくさん',
+      roundUnit: 0,
+      members: [
+        null,
+        { id: 'a', name: 'a', weight: 'toString', paid: 0 },
+        { id: 'b', weight: 'normal' },
+        { id: 'c', name: 'c', weight: 'less', paid: -1 },
+      ],
+    })
+    expect(result).toEqual({ total: 0, roundUnit: 500, members: [member('c', 'less')] })
+    expect(shares(result)).toEqual({ more: 0, normal: 0, less: 0 })
+  })
 })
