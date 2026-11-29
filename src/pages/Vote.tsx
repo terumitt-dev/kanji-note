@@ -45,9 +45,17 @@ export function Vote({ gasId, eventId }: { gasId: string; eventId: string }) {
     setSent(false)
     sending.run(async () => {
       if (answers.some((a) => !a)) throw new Error('すべての候補日に ○△× を選んでください。')
-      // 送る前に保存する。送信後の通信が切れても、再送で同じ回答を更新できる。
-      const key = loadEditKey(gasId, eventId) ?? { responseId: randomId(), editToken: randomId() }
-      saveEditKey(gasId, eventId, key)
+      let key = loadEditKey(gasId, eventId)
+      if (!key) {
+        key = { responseId: randomId(), editToken: randomId() }
+        // 送る前に保存する。送信後の通信が切れても、再送で同じ回答を更新できる。
+        // 保存できないまま送ると、直せない回答が送るたびに増えるので中止する。
+        if (!saveEditKey(gasId, eventId, key)) {
+          throw new Error(
+            'このブラウザに保存できないため、送信を中止しました。ブラウザの設定を確認するか、別のブラウザで開いてください。',
+          )
+        }
+      }
       await callGas(gasId, 'submitResponse', { eventId, ...key, name, answers: answers as Answer[] })
       setSent(true)
       await load()

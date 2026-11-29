@@ -14,7 +14,10 @@ export function Home() {
 
   const disconnect = () => {
     if (!confirm('この端末から幹事の設定を消しますか？ スプレッドシートの内容は残ります。')) return
-    saveOwner(null)
+    if (!saveOwner(null)) {
+      alert('設定を消せませんでした。ブラウザの設定から、このサイトのデータを削除してください。')
+      return
+    }
     setOwner(null)
   }
 
