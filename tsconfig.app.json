@@ -17,5 +17,5 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src", "tests/client.test.ts"]
+  "include": ["src", "tests/client.test.ts", "tests/money.test.ts"]
 }

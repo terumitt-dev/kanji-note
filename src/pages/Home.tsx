@@ -7,7 +7,7 @@ import { Button, Card, ErrorText } from '../components/ui.tsx'
 import { MOCK_ID, parseGasInput } from '../gasUrl.ts'
 import { randomId } from '../ids.ts'
 import { eventHash } from '../route.ts'
-import { addEvent, loadEvents, loadOwner, type Owner, saveOwner } from '../storage.ts'
+import { addEvent, loadEvents, loadOwner, type Owner, removeAllMoney, saveOwner } from '../storage.ts'
 import { useAsyncAction } from '../useAsyncAction.ts'
 
 export function Home() {
@@ -15,8 +15,11 @@ export function Home() {
   const events = loadEvents()
 
   const disconnect = () => {
-    if (!confirm('この端末から幹事の設定を消しますか？ スプレッドシートの内容は残ります。')) return
-    if (!saveOwner(null)) {
+    const message =
+      'この端末から幹事の設定を消しますか？\nすべての会の集金データも消えます。元に戻せません。\nスプレッドシートの内容は残ります。'
+    if (!confirm(message)) return
+    // 集金データを先に消す。消せないまま設定だけ消えたように見せないため。
+    if (!removeAllMoney() || !saveOwner(null)) {
       alert('設定を消せませんでした。ブラウザの設定から、このサイトのデータを削除してください。')
       return
     }

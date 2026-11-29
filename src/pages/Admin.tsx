@@ -68,6 +68,9 @@ export function Admin({ gasId, eventId }: { gasId: string; eventId: string }) {
               </>
             )}
           </Card>
+          <a className="block underline" href={eventHash('money', gasId, eventId)}>
+            💰 この会の集金へ
+          </a>
           <Card title="招待状">
             <CopyField label="参加者に配る URL" value={shareUrl} />
           </Card>
