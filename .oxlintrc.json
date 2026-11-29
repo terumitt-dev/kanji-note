@@ -1,0 +1,11 @@
+{
+  "overrides": [
+    {
+      "files": ["gas/**/*.js"],
+      "rules": {
+        "no-unused-vars": "off",
+        "no-control-regex": "off"
+      }
+    }
+  ]
+}

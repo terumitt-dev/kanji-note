@@ -1,0 +1,123 @@
+import { type FormEvent, useCallback, useEffect, useState } from 'react'
+import { type Answer, callGas } from '../api.ts'
+import { MARKS, ResultTable } from '../components/ResultTable.tsx'
+import { Button, Card, ErrorText } from '../components/ui.tsx'
+import { randomId } from '../ids.ts'
+import { loadEditKey, saveEditKey } from '../storage.ts'
+import { useAsyncAction } from '../useAsyncAction.ts'
+
+type Loaded = Awaited<ReturnType<typeof callGas<'getEvent'>>>
+
+export function Vote({ gasId, eventId }: { gasId: string; eventId: string }) {
+  const [data, setData] = useState<Loaded | null>(null)
+  const [name, setName] = useState('')
+  const [answers, setAnswers] = useState<(Answer | '')[]>([])
+  const [sent, setSent] = useState(false)
+  const loading = useAsyncAction()
+  const sending = useAsyncAction()
+
+  const load = useCallback(async () => {
+    const loaded = await callGas(gasId, 'getEvent', { eventId, ...loadEditKey(gasId, eventId) })
+    setData(loaded)
+    setName(loaded.mine?.name ?? '')
+    setAnswers(loaded.mine?.answers ?? loaded.event.dates.map(() => ''))
+  }, [gasId, eventId])
+
+  const { run: runLoading } = loading
+  useEffect(() => {
+    runLoading(load)
+    // 初回と、開く会が変わったときだけ読み込む。
+  }, [load])
+
+  if (!data) {
+    return (
+      <>
+        {loading.busy && <p>読み込み中…</p>}
+        <ErrorText message={loading.error} />
+        {loading.error && <Button onClick={() => loading.run(load)}>もう一度読み込む</Button>}
+      </>
+    )
+  }
+  const { event, mine, responses } = data
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    setSent(false)
+    sending.run(async () => {
+      if (answers.some((a) => !a)) throw new Error('すべての候補日に ○△× を選んでください。')
+      let key = loadEditKey(gasId, eventId)
+      if (!key) {
+        key = { responseId: randomId(), editToken: randomId() }
+        // 送る前に保存する。送信後の通信が切れても、再送で同じ回答を更新できる。
+        // 保存できないまま送ると、直せない回答が送るたびに増えるので中止する。
+        if (!saveEditKey(gasId, eventId, key)) {
+          throw new Error(
+            'このブラウザに保存できないため、送信を中止しました。ブラウザの設定を確認するか、別のブラウザで開いてください。',
+          )
+        }
+      }
+      await callGas(gasId, 'submitResponse', { eventId, ...key, name, answers: answers as Answer[] })
+      setSent(true)
+      await load()
+    })
+  }
+
+  return (
+    <>
+      <h2 className="text-xl font-bold">{event.title}</h2>
+      {event.closed ? (
+        <p className="rounded-lg bg-stone-200 p-3">受付は締め切りました。また次の宴で！</p>
+      ) : (
+        <Card title={mine ? '予定、やっぱり変える' : '宴への参上、いつなら？'}>
+          <p className="text-sm">
+            回答は、幹事の Google スプレッドシートに保存されます。心当たりのない URL では入力しないでください。
+            {event.showResponses
+              ? '名前と回答は、この URL を知っている人に見えます。'
+              : '名前と回答は、幹事にだけ見えます。'}
+          </p>
+          <form onSubmit={submit} className="space-y-3">
+            <label className="block text-sm">
+              名乗り（ニックネームでOK）
+              <input value={name} onChange={(e) => setName(e.target.value)} maxLength={20} required />
+            </label>
+            {event.dates.map((date, i) => (
+              <fieldset key={i}>
+                <legend className="mb-1">{date}</legend>
+                <div className="grid grid-cols-3 gap-2">
+                  {(['yes', 'maybe', 'no'] as const).map((answer) => (
+                    <Button
+                      key={answer}
+                      variant={answers[i] === answer ? 'primary' : 'sub'}
+                      aria-pressed={answers[i] === answer}
+                      onClick={() => setAnswers(answers.map((a, j) => (j === i ? answer : a)))}
+                    >
+                      {MARKS[answer]}
+                    </Button>
+                  ))}
+                </div>
+              </fieldset>
+            ))}
+            <ErrorText message={sending.error} />
+            <Button type="submit" disabled={sending.busy}>
+              {sending.busy ? '送信中…' : mine ? '返事を書き直す' : '返事を送る'}
+            </Button>
+            {sent && (
+              <p role="status" className="text-sm">
+                しかと承りました！ このブラウザからは、あとで直せます。
+              </p>
+            )}
+          </form>
+        </Card>
+      )}
+      {responses && (
+        <Card title="みんなの都合">
+          <ResultTable dates={event.dates} responses={responses} />
+        </Card>
+      )}
+      <Button variant="sub" disabled={loading.busy} onClick={() => loading.run(load)}>
+        最新の状態にする
+      </Button>
+      <ErrorText message={loading.error} />
+    </>
+  )
+}
