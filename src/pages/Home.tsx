@@ -1,7 +1,8 @@
 import { type FormEvent, useRef, useState } from 'react'
 import { callGas } from '../api.ts'
+import { candidateLabels, type Picked } from '../calendar.ts'
+import { DatePicker } from '../components/DatePicker.tsx'
 import { Button, Card, ErrorText } from '../components/ui.tsx'
-import { dateLabel } from '../dates.ts'
 import { MOCK_ID, parseGasInput } from '../gasUrl.ts'
 import { randomId } from '../ids.ts'
 import { eventHash } from '../route.ts'
@@ -98,21 +99,20 @@ function Setup({ onDone }: { onDone: (owner: Owner) => void }) {
 
 function CreateEvent({ owner }: { owner: Owner }) {
   const [title, setTitle] = useState('')
-  const [dates, setDates] = useState([{ key: randomId(), date: '', time: '' }])
+  const [picked, setPicked] = useState<Picked[]>([])
+  const [commonTime, setCommonTime] = useState('')
   const [showResponses, setShowResponses] = useState(true)
-  const { busy, error, run } = useAsyncAction()
+  const { busy, error, run, clearError } = useAsyncAction()
   // 同じ内容の再送では同じ ID を使い、会が二重にできないようにする。
   const pending = useRef({ content: '', eventId: '' })
-
-  const update = (key: string, patch: { date?: string; time?: string }) =>
-    setDates(dates.map((d) => (d.key === key ? { ...d, ...patch } : d)))
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
     run(async () => {
+      if (picked.length === 0) throw new Error('候補日をカレンダーから選んでください。')
       const content = {
         title: title.trim(),
-        dates: dates.map((d) => dateLabel(d.date, d.time)),
+        dates: candidateLabels(picked, commonTime),
         showResponses,
       }
       const signature = JSON.stringify(content)
@@ -131,40 +131,16 @@ function CreateEvent({ owner }: { owner: Owner }) {
           宴の名は
           <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="例：忘年会" maxLength={60} required />
         </label>
-        <fieldset className="space-y-2">
-          <legend className="text-sm">宴の候補日 (時間は省略できます)</legend>
-          {dates.map((d, i) => (
-            <div key={d.key} className="flex gap-2">
-              <input
-                type="date"
-                aria-label={`候補${i + 1}の日付`}
-                value={d.date}
-                onChange={(e) => update(d.key, { date: e.target.value })}
-                required
-              />
-              <input
-                type="time"
-                aria-label={`候補${i + 1}の時間`}
-                value={d.time}
-                onChange={(e) => update(d.key, { time: e.target.value })}
-              />
-              {dates.length > 1 && (
-                <Button
-                  variant="sub"
-                  aria-label={`候補${i + 1}を消す`}
-                  onClick={() => setDates(dates.filter((x) => x.key !== d.key))}
-                >
-                  ×
-                </Button>
-              )}
-            </div>
-          ))}
-          {dates.length < 20 && (
-            <Button variant="sub" onClick={() => setDates([...dates, { key: randomId(), date: '', time: '' }])}>
-              候補を増やす
-            </Button>
-          )}
-        </fieldset>
+        <DatePicker
+          picked={picked}
+          commonTime={commonTime}
+          max={20}
+          onPickedChange={(next) => {
+            setPicked(next)
+            clearError()
+          }}
+          onCommonTimeChange={setCommonTime}
+        />
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={showResponses} onChange={(e) => setShowResponses(e.target.checked)} />
           参加者にも全員の回答を見せる

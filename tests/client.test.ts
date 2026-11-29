@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest'
+import { candidateLabels, monthCells, shiftMonth, TIME_OPTIONS, toggleDate } from '../src/calendar.ts'
 import { dateLabel } from '../src/dates.ts'
 import { gasUrl, parseGasInput } from '../src/gasUrl.ts'
 import { eventHash, parseRoute } from '../src/route.ts'
@@ -34,4 +35,31 @@ test('URL の組み立てと読み取りが一致する', () => {
 test('候補日に曜日を付ける', () => {
   expect(dateLabel('2026-12-18', '19:00')).toBe('12/18(金) 19:00')
   expect(dateLabel('2026-12-19', '')).toBe('12/19(土)')
+})
+
+test('カレンダーは日曜始まりで、月の日数だけマスがある', () => {
+  const cells = monthCells({ year: 2026, month: 12 })
+  expect(cells.slice(0, 3)).toEqual([null, null, '2026-12-01'])
+  expect(cells.filter(Boolean)).toHaveLength(31)
+  expect(monthCells({ year: 2028, month: 2 }).filter(Boolean)).toHaveLength(29)
+})
+
+test('月の移動は年をまたぐ', () => {
+  expect(shiftMonth({ year: 2026, month: 12 }, 1)).toEqual({ year: 2027, month: 1 })
+  expect(shiftMonth({ year: 2027, month: 1 }, -1)).toEqual({ year: 2026, month: 12 })
+})
+
+test('タップで追加と取り消しができ、日付順に並ぶ', () => {
+  const picked = toggleDate(toggleDate([], '2026-12-11'), '2026-12-04')
+  expect(picked.map((p) => p.date)).toEqual(['2026-12-04', '2026-12-11'])
+  expect(toggleDate(picked, '2026-12-04')).toEqual([{ date: '2026-12-11' }])
+})
+
+test('個別の時間は、まとめて設定した時間より優先する', () => {
+  const picked = [{ date: '2026-12-04' }, { date: '2026-12-11', time: '18:00' }, { date: '2026-12-18', time: '' }]
+  expect(candidateLabels(picked, '19:00')).toEqual(['12/4(金) 19:00', '12/11(金) 18:00', '12/18(金)'])
+})
+
+test('時間の選択肢は 10:00 から 23:30 まで', () => {
+  expect([TIME_OPTIONS[0], TIME_OPTIONS.at(-1), TIME_OPTIONS.length]).toEqual(['10:00', '23:30', 28])
 })
