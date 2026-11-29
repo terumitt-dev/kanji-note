@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { callGas } from '../api.ts'
+import { BudgetSelect } from '../components/BudgetSelect.tsx'
 import { CopyField } from '../components/CopyField.tsx'
 import { ResultTable } from '../components/ResultTable.tsx'
 import { Button, Card, ErrorText } from '../components/ui.tsx'
@@ -51,6 +52,22 @@ export function Admin({ gasId, eventId }: { gasId: string; eventId: string }) {
       {data && (
         <>
           <h2 className="text-xl font-bold">{data.event.title}</h2>
+          <Card title="お一人の予定金額">
+            {data.event.budget === undefined ? (
+              <p role="alert" className="text-sm text-red-700">
+                Apps Script が古いため、金額を保存できません。マニュアルの「コードを更新するとき」の手順で更新してください。
+              </p>
+            ) : (
+              <>
+                <BudgetSelect
+                  value={data.event.budget}
+                  disabled={busy}
+                  onChange={(budget) => change(() => callGas(gasId, 'setBudget', { ownerKey, eventId, budget }))}
+                />
+                <p className="text-sm">選ぶと、すぐに保存されます。参加者の画面にも表示されます。</p>
+              </>
+            )}
+          </Card>
           <Card title="招待状">
             <CopyField label="参加者に配る URL" value={shareUrl} />
           </Card>

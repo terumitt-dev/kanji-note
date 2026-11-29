@@ -7,13 +7,22 @@ export type EventInfo = {
   dates: string[]
   showResponses: boolean
   closed: boolean
+  /** 一人当たりの予定金額。null は未定。古い Apps Script は、この項目を返さない。 */
+  budget?: number | null
 }
 export type VoteResponse = { responseId: string; name: string; answers: Answer[] }
 
 type Actions = {
   verifyOwner: [{ ownerKey: string }, object]
   createEvent: [
-    { ownerKey: string; eventId: string; title: string; dates: string[]; showResponses: boolean },
+    {
+      ownerKey: string
+      eventId: string
+      title: string
+      dates: string[]
+      showResponses: boolean
+      budget: number | null
+    },
     { eventId: string },
   ]
   getEvent: [
@@ -26,6 +35,7 @@ type Actions = {
     object,
   ]
   setClosed: [{ ownerKey: string; eventId: string; closed: boolean }, object]
+  setBudget: [{ ownerKey: string; eventId: string; budget: number | null }, object]
   deleteResponse: [{ ownerKey: string; eventId: string; responseId: string }, object]
 }
 

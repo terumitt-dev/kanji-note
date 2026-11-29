@@ -9,7 +9,8 @@
 var OWNER_KEY_PROPERTY = 'OWNER_KEY';
 
 var SHEETS = {
-  events: { name: 'events', header: ['id', 'title', 'dates', 'showResponses', 'closed', 'createdAt'] },
+  // 列は右端にだけ追加する。前の版で作った行も、そのまま読めるようにするため。
+  events: { name: 'events', header: ['id', 'title', 'dates', 'showResponses', 'closed', 'createdAt', 'budget'] },
   responses: {
     name: 'responses',
     header: ['eventId', 'responseId', 'name', 'answers', 'editTokenHash', 'updatedAt'],
@@ -18,6 +19,9 @@ var SHEETS = {
 
 var LIMITS = { title: 60, name: 20, dateLabel: 40, dates: 20, events: 200, responses: 100, body: 5000 };
 var ANSWERS = ['yes', 'maybe', 'no'];
+/** 一人当たりの予定金額 (円) の選択肢。画面の src/budget.ts とそろえる。 */
+var BUDGETS = [2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000, 10000, 12000, 15000, 20000];
+var BUDGET_COLUMN = 7;
 
 // ---- スプレッドシートのメニュー ----
 
@@ -113,6 +117,7 @@ var ACTIONS = {
   },
   createEvent: { ownerOnly: true, write: true, run: createEvent_ },
   setClosed: { ownerOnly: true, write: true, run: setClosed_ },
+  setBudget: { ownerOnly: true, write: true, run: setBudget_ },
   deleteResponse: { ownerOnly: true, write: true, run: deleteResponse_ },
   getEventAsOwner: {
     ownerOnly: true,
@@ -133,6 +138,7 @@ function createEvent_(request) {
   dates = dates.map(function (d) {
     return requireText_(d, LIMITS.dateLabel);
   });
+  var budget = requireBudget_(request.budget);
 
   var sheet = sheet_(SHEETS.events);
   var rows = readRows_(sheet);
@@ -142,6 +148,7 @@ function createEvent_(request) {
   });
   if (!exists) {
     if (rows.length >= LIMITS.events) fail_('limit_reached');
+    ensureBudgetHeader_(sheet);
     appendRow_(sheet, [
       id,
       title,
@@ -149,6 +156,7 @@ function createEvent_(request) {
       String(request.showResponses === true),
       'false',
       new Date().toISOString(),
+      budget,
     ]);
   }
   return { eventId: id };
@@ -157,6 +165,16 @@ function createEvent_(request) {
 function setClosed_(request) {
   var found = findEvent_(request.eventId);
   writeCell_(found.sheet, found.rowNumber, 5, String(request.closed === true));
+  return {};
+}
+
+function setBudget_(request) {
+  // 未定に戻すときは null を送る。項目の書き忘れで消えないように、省略は認めない。
+  if (request.budget === undefined) fail_('invalid_request');
+  var budget = requireBudget_(request.budget);
+  var found = findEvent_(request.eventId);
+  ensureBudgetHeader_(found.sheet);
+  writeCell_(found.sheet, found.rowNumber, BUDGET_COLUMN, budget);
   return {};
 }
 
@@ -252,6 +270,13 @@ function requireText_(value, maxLength) {
   return text;
 }
 
+/** 保存する値を返す。未定は ''。 */
+function requireBudget_(value) {
+  if (value === undefined || value === null) return '';
+  if (BUDGETS.indexOf(value) === -1) fail_('invalid_request');
+  return String(value);
+}
+
 function hash_(text) {
   return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, text, Utilities.Charset.UTF_8)
     .map(function (b) {
@@ -276,6 +301,11 @@ function sheet_(spec) {
     appendRow_(sheet, spec.header);
   }
   return sheet;
+}
+
+/** 前の版で作ったシートには金額の見出しがないので、書き足す。 */
+function ensureBudgetHeader_(sheet) {
+  writeCell_(sheet, 1, BUDGET_COLUMN, 'budget');
 }
 
 /** 見出し行を除いた全行を返す。 */
@@ -317,11 +347,18 @@ function findEvent_(eventId) {
           dates: JSON.parse(rows[i][2]),
           showResponses: String(rows[i][3]) === 'true',
           closed: String(rows[i][4]) === 'true',
+          budget: readBudget_(rows[i][BUDGET_COLUMN - 1]),
         },
       };
     }
   }
   fail_('not_found');
+}
+
+/** 空欄や、手で書き換えられた値は、未定 (null) にする。 */
+function readBudget_(cell) {
+  var value = Number(cell);
+  return BUDGETS.indexOf(value) === -1 ? null : value;
 }
 
 function listResponses_(eventId) {
