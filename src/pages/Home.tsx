@@ -1,6 +1,7 @@
 import { type FormEvent, useRef, useState } from 'react'
 import { callGas } from '../api.ts'
 import { candidateLabels, type Picked } from '../calendar.ts'
+import { BudgetSelect } from '../components/BudgetSelect.tsx'
 import { DatePicker } from '../components/DatePicker.tsx'
 import { Button, Card, ErrorText } from '../components/ui.tsx'
 import { MOCK_ID, parseGasInput } from '../gasUrl.ts'
@@ -101,6 +102,7 @@ function CreateEvent({ owner }: { owner: Owner }) {
   const [title, setTitle] = useState('')
   const [picked, setPicked] = useState<Picked[]>([])
   const [commonTime, setCommonTime] = useState('')
+  const [budget, setBudget] = useState<number | null>(null)
   const [showResponses, setShowResponses] = useState(true)
   const { busy, error, run, clearError } = useAsyncAction()
   // 同じ内容の再送では同じ ID を使い、会が二重にできないようにする。
@@ -114,6 +116,7 @@ function CreateEvent({ owner }: { owner: Owner }) {
         title: title.trim(),
         dates: candidateLabels(picked, commonTime),
         showResponses,
+        budget,
       }
       const signature = JSON.stringify(content)
       if (pending.current.content !== signature) pending.current = { content: signature, eventId: randomId() }
@@ -141,6 +144,7 @@ function CreateEvent({ owner }: { owner: Owner }) {
           }}
           onCommonTimeChange={setCommonTime}
         />
+        <BudgetSelect value={budget} onChange={setBudget} />
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={showResponses} onChange={(e) => setShowResponses(e.target.checked)} />
           参加者にも全員の回答を見せる

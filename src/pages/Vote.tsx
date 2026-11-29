@@ -1,5 +1,6 @@
 import { type FormEvent, useCallback, useEffect, useState } from 'react'
 import { type Answer, callGas } from '../api.ts'
+import { budgetLabel } from '../budget.ts'
 import { MARKS, ResultTable } from '../components/ResultTable.tsx'
 import { Button, Card, ErrorText } from '../components/ui.tsx'
 import { randomId } from '../ids.ts'
@@ -65,6 +66,7 @@ export function Vote({ gasId, eventId }: { gasId: string; eventId: string }) {
   return (
     <>
       <h2 className="text-xl font-bold">{event.title}</h2>
+      {event.budget && <p>💰 お一人 {budgetLabel(event.budget)}（予定）</p>}
       {event.closed ? (
         <p className="rounded-lg bg-stone-200 p-3">受付は締め切りました。また次の宴で！</p>
       ) : (

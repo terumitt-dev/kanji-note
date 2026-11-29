@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test } from 'vitest'
 import { createFakeGas } from '../mock/fakeGas.js'
+import { BUDGET_OPTIONS } from '../src/budget.ts'
 
 const KEY = 'a'.repeat(64)
 const EVENT = '1'.repeat(32)
@@ -26,7 +27,7 @@ beforeEach(() => {
 })
 
 describe('幹事の鍵', () => {
-  const ownerActions = ['verifyOwner', 'createEvent', 'setClosed', 'deleteResponse', 'getEventAsOwner']
+  const ownerActions = ['verifyOwner', 'createEvent', 'setClosed', 'setBudget', 'deleteResponse', 'getEventAsOwner']
 
   test.each(ownerActions)('%s は、鍵がないと拒否する', (action) => {
     create()
@@ -130,5 +131,63 @@ describe('回答を非公開にした会', () => {
 
   test('幹事には全員分を返す', () => {
     expect(call('getEventAsOwner', { ownerKey: KEY, eventId: EVENT }).data.responses).toHaveLength(2)
+  })
+})
+
+describe('一人当たりの予定金額', () => {
+  const set = (budget: unknown) => call('setBudget', { ownerKey: KEY, eventId: EVENT, budget })
+  const budgetNow = () => view().data.event.budget
+
+  test('指定しなければ未定', () => {
+    create()
+    expect(budgetNow()).toBeNull()
+  })
+
+  test('作成時に指定でき、あとから変更と未定への取り消しができる', () => {
+    create({ budget: 5000 })
+    expect(budgetNow()).toBe(5000)
+    expect(set(6000).ok).toBe(true)
+    expect(budgetNow()).toBe(6000)
+    expect(set(null).ok).toBe(true)
+    expect(budgetNow()).toBeNull()
+  })
+
+  test('画面の選択肢は、すべて受け付ける', () => {
+    create()
+    for (const budget of BUDGET_OPTIONS) {
+      expect(set(budget).ok).toBe(true)
+      expect(budgetNow()).toBe(budget)
+    }
+  })
+
+  test.each([0, -5000, 5500, '5000', '=1+1', true, {}, undefined])('選択肢にない値は拒否する: %j', (budget) => {
+    create({ budget: 5000 })
+    expect(set(budget).error).toBe('invalid_request')
+    expect(budgetNow()).toBe(5000)
+  })
+
+  test('不正な金額では、会を作らない', () => {
+    expect(create({ budget: 5500 }).error).toBe('invalid_request')
+    expect(view().error).toBe('not_found')
+  })
+
+  test('金額の列がない前の版のシートも読め、変更すると見出しが付く', () => {
+    create()
+    const rows = gas.sheets.get('events')!.rows
+    for (const row of rows) row.length = 6
+    expect(budgetNow()).toBeNull()
+    expect(view().data.event.title).toBe('忘年会')
+    set(4000)
+    expect(budgetNow()).toBe(4000)
+    expect(rows[0][6]).toBe('budget')
+  })
+
+  test('金額を変えても、受付の状態や回答は変わらない', () => {
+    create()
+    vote(ALICE)
+    call('setClosed', { ownerKey: KEY, eventId: EVENT, closed: true })
+    set(5000)
+    expect(view().data.event.closed).toBe(true)
+    expect(view().data.responses).toHaveLength(1)
   })
 })

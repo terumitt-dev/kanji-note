@@ -25,19 +25,21 @@ export function ResultTable({
                 {date}
               </th>
             ))}
-            {action && <th />}
           </tr>
         </thead>
         <tbody>
           {responses.map((r) => (
             <tr key={r.responseId} className="border-b border-stone-100">
-              <td className="p-2 text-left">{r.name}</td>
+              <td className="p-2 text-left">
+                {/* 長い名前は折り返し、操作のボタンは名前の下に置く。右端の列だと画面の外に出るため。 */}
+                <div className="w-max max-w-28 break-all whitespace-normal">{r.name}</div>
+                {action && <div className="mt-1">{action(r)}</div>}
+              </td>
               {dates.map((_, i) => (
                 <td key={i} className="p-2 text-lg">
                   {MARKS[r.answers[i]]}
                 </td>
               ))}
-              {action && <td className="p-2">{action(r)}</td>}
             </tr>
           ))}
         </tbody>
@@ -48,7 +50,6 @@ export function ResultTable({
               {dates.map((_, i) => (
                 <td key={i}>{count(i, answer)}</td>
               ))}
-              {action && <td />}
             </tr>
           ))}
         </tfoot>
