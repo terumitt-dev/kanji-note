@@ -1,0 +1,20 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "kanji-note",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-11-27",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    // すべての応答にヘッダーを付けるため、毎回 Worker を通す。
+    // この場合は Workers のリクエストとして数えられ、無料枠を超えると画面が開けなくなる。
+    "run_worker_first": true,
+  },
+  // 公開する URL は独自ドメインだけにする。workers.dev とプレビュー用の URL は作らない。
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "kanji.go-lilaregard.com", "custom_domain": true }],
+  // アクセスのログは保存しない。
+  "observability": { "enabled": false },
+  "send_metrics": false,
+}
