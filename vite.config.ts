@@ -1,9 +1,8 @@
-import react from '@vitejs/plugin-react'
 import { defineConfig, type Plugin } from 'vite'
 import { mockGas } from './mock/vitePlugin.js'
 
 // 公開版では、通信先を自分自身と Apps Script に限定する。
-// 開発サーバーは React の更新用スクリプトが必要なので、ビルド時だけ入れる。
+// 開発サーバーは更新の反映に WebSocket などを使うので、ビルド時だけ入れる。
 function contentSecurityPolicy(): Plugin {
   return {
     name: 'content-security-policy',
@@ -25,5 +24,6 @@ function contentSecurityPolicy(): Plugin {
 export default defineConfig({
   // GitHub Pages の /kanji-note/ 配下でも動くよう、相対パスにする。
   base: './',
-  plugins: [react(), mockGas(), contentSecurityPolicy()],
+  oxc: { jsx: { runtime: 'automatic', importSource: 'hono/jsx/dom' } },
+  plugins: [mockGas(), contentSecurityPolicy()],
 })

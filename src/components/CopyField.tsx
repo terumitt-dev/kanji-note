@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState } from 'hono/jsx/dom'
 import { Button } from './ui.tsx'
 
 export function CopyField({ label, value }: { label: string; value: string }) {
@@ -15,7 +15,7 @@ export function CopyField({ label, value }: { label: string; value: string }) {
     <div className="space-y-2">
       <label className="block text-sm">
         {label}
-        <input readOnly value={value} onFocus={(e) => e.target.select()} />
+        <input readOnly value={value} onFocus={(e) => (e.target as HTMLInputElement).select()} />
       </label>
       <Button variant="sub" onClick={copy}>
         コピー

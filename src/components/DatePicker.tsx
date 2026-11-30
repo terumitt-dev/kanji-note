@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useState } from 'hono/jsx/dom'
 import { type Month, monthCells, type Picked, shiftMonth, TIME_OPTIONS, toggleDate, toIsoDate } from '../calendar.ts'
 import { dateLabel } from '../dates.ts'
 import { Button } from './ui.tsx'
+import { inputValue } from '../events.ts'
 
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土']
 
@@ -55,7 +56,7 @@ export function DatePicker({
               type="button"
               data-date={date}
               aria-label={dateLabel(date, '')}
-              aria-pressed={selected}
+              aria-pressed={selected ? 'true' : 'false'}
               disabled={date < today || (full && !selected)}
               onClick={() => onPickedChange(toggleDate(picked, date))}
               className={`h-11 touch-manipulation rounded-lg disabled:text-stone-300 ${
@@ -114,7 +115,7 @@ function TimeSelect({
   'aria-label'?: string
 }) {
   return (
-    <select value={value} onChange={(e) => onChange(e.target.value)} {...props}>
+    <select value={value} onChange={(e) => onChange(inputValue(e))} {...props}>
       <option value="">指定なし</option>
       {TIME_OPTIONS.map((time) => (
         <option key={time} value={time}>

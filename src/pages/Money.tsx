@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState } from 'hono/jsx/dom'
 import { callGas, type VoteResponse } from '../api.ts'
 import { Button, Card, ErrorText } from '../components/ui.tsx'
 import { randomId } from '../ids.ts'
@@ -19,6 +19,9 @@ import { eventHash } from '../route.ts'
 import { loadEvents, loadOwner } from '../storage.ts'
 import { useAsyncAction } from '../useAsyncAction.ts'
 import { useStoredMoney } from '../useStoredMoney.ts'
+import { inputChecked, inputValue } from '../events.ts'
+
+const formatTotal = (total: number) => (total ? total.toLocaleString('ja-JP') : '')
 
 export function Money({ gasId, eventId }: { gasId: string; eventId: string }) {
   const { money, update, clear: clearStored, saveFailed, notice } = useStoredMoney(gasId, eventId)
@@ -26,6 +29,12 @@ export function Money({ gasId, eventId }: { gasId: string; eventId: string }) {
 
   const updateMember = (id: string, patch: Partial<Member>) =>
     update({ ...money, members: money.members.map((m) => (m.id === id ? { ...m, ...patch } : m)) })
+  const applyTotal = (input: HTMLInputElement) => {
+    const total = parseYen(input.value)
+    // hono/jsx/dom は、値が変わらないと欄の表示を戻さないので、ここで合わせる。
+    input.value = formatTotal(money.total)
+    if (update({ ...money, total })) input.value = formatTotal(total)
+  }
   const addMembers = (added: Pick<Member, 'name' | 'responseId'>[]) => {
     const members = added.map((a) => ({ ...a, id: randomId(), weight: 'normal' as const, paid: null }))
     return update({ ...money, members: [...money.members, ...members] })
@@ -58,14 +67,18 @@ export function Money({ gasId, eventId }: { gasId: string; eventId: string }) {
           合計金額 (円)
           <input
             inputMode="numeric"
-            value={money.total ? money.total.toLocaleString('ja-JP') : ''}
-            onChange={(e) => update({ ...money, total: parseYen(e.target.value) })}
+            value={formatTotal(money.total)}
+            // 日本語入力の変換中に欄を書き換えると、文字が重なって金額が大きくずれる。確定してから読み取る。
+            onChange={(e) => {
+              if (!(e as InputEvent).isComposing) applyTotal(e.target as HTMLInputElement)
+            }}
+            onCompositionEnd={(e) => applyTotal(e.target as HTMLInputElement)}
             placeholder="例：32,000"
           />
         </label>
         <label className="flex items-center justify-between gap-2 text-sm">
           端数の切り上げ
-          <select value={money.roundUnit} onChange={(e) => update({ ...money, roundUnit: Number(e.target.value) })}>
+          <select value={money.roundUnit} onChange={(e) => update({ ...money, roundUnit: Number(inputValue(e)) })}>
             {ROUND_UNITS.map((unit) => (
               <option key={unit} value={unit}>
                 {yen(unit)}単位
@@ -93,7 +106,7 @@ export function Money({ gasId, eventId }: { gasId: string; eventId: string }) {
                   <select
                     aria-label={`${member.name} の負担`}
                     value={member.weight}
-                    onChange={(e) => updateMember(member.id, { weight: e.target.value as Weight })}
+                    onChange={(e) => updateMember(member.id, { weight: inputValue(e) as Weight })}
                   >
                     {(Object.keys(WEIGHTS) as Weight[]).map((weight) => (
                       <option key={weight} value={weight}>
@@ -106,7 +119,14 @@ export function Money({ gasId, eventId }: { gasId: string; eventId: string }) {
                       type="checkbox"
                       disabled={!ready && member.paid === null}
                       checked={member.paid !== null}
-                      onChange={(e) => updateMember(member.id, { paid: e.target.checked ? due : null })}
+                      onChange={(e) => {
+                        const box = e.target as HTMLInputElement
+                        const paid = box.checked ? due : null
+                        // 先に保存済みの状態へ戻す。受け付けられたときだけ、再描画でチェックが変わる。
+                        // (戻さないと、保存しなかったのにチェックが付いたままになる)
+                        box.checked = member.paid !== null
+                        updateMember(member.id, { paid })
+                      }}
                     />
                     支払い済み
                   </label>
@@ -201,7 +221,7 @@ function AddMembers({
         <div className="space-y-2">
           <label className="flex items-center justify-between gap-2 text-sm">
             開催した日
-            <select value={dateIndex} onChange={(e) => setDateIndex(Number(e.target.value))}>
+            <select value={dateIndex} onChange={(e) => setDateIndex(Number(inputValue(e)))}>
               {votes.dates.map((date, i) => (
                 <option key={i} value={i}>
                   {date}
@@ -226,7 +246,7 @@ function AddMembers({
       <ErrorText message={error} />
       <label className="block text-sm">
         名前を入力 (改行や「、」で区切って、まとめて追加できます)
-        <textarea rows={2} value={text} onChange={(e) => setText(e.target.value)} />
+        <textarea rows={2} value={text} onChange={(e) => setText(inputValue(e))} />
       </label>
       <ErrorText message={tooMany(names.length)} />
       <Button
@@ -264,7 +284,7 @@ function Messages({ title, money }: { title: string; money: MoneyData }) {
           type="checkbox"
           checked={withNames}
           onChange={(e) => {
-            setWithNames(e.target.checked)
+            setWithNames(inputChecked(e))
             setStatus('')
           }}
         />

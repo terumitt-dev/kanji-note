@@ -1,5 +1,5 @@
-import { StrictMode } from 'react'
-import { createRoot } from 'react-dom/client'
+import { StrictMode } from 'hono/jsx/dom'
+import { createRoot } from 'hono/jsx/dom/client'
 import { App } from './App.tsx'
 import './index.css'
 

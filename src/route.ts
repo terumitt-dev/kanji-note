@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState } from 'hono/jsx/dom'
 
 type EventPage = 'vote' | 'admin' | 'money'
 const PATHS: Record<EventPage, string> = { vote: '/e', admin: '/admin', money: '/money' }

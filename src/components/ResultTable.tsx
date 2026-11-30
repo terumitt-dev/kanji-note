@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { Child } from 'hono/jsx/dom'
 import type { Answer, VoteResponse } from '../api.ts'
 
 export const MARKS: Record<Answer, string> = { yes: '○', maybe: '△', no: '×' }
@@ -10,7 +10,7 @@ export function ResultTable({
 }: {
   dates: string[]
   responses: VoteResponse[]
-  action?: (response: VoteResponse) => ReactNode
+  action?: (response: VoteResponse) => Child
 }) {
   if (responses.length === 0) return <p className="text-sm">まだ回答はありません。</p>
   const count = (index: number, answer: Answer) => responses.filter((r) => r.answers[index] === answer).length
