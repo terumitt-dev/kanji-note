@@ -7,6 +7,11 @@ import { secureHeaders } from 'hono/secure-headers'
 /** wrangler.jsonc の assets で指定した、ビルド済みのファイル。 */
 export type Env = { ASSETS: { fetch(request: Request): Promise<Response> } }
 
+// no-transform は、Cloudflare が配信の途中で HTML を書き換えないようにする指定。
+// ドメインの設定でアクセス解析が有効でも、解析用のプログラムを追加させない。
+// 圧縮も止まるので、小さい HTML にだけ付ける。
+const HTML_CACHE_CONTROL = 'public, max-age=0, must-revalidate, no-transform'
+
 const app = new Hono<{ Bindings: Env }>()
 
 app.use(
@@ -33,7 +38,11 @@ app.use(
 app.on(['GET', 'HEAD'], '*', async (c) => {
   const asset = await c.env.ASSETS.fetch(c.req.raw)
   // 取得した応答はヘッダーを書き換えられないので、作り直す。
-  return new Response(asset.body, asset)
+  const response = new Response(asset.body, asset)
+  if (response.headers.get('content-type')?.startsWith('text/html')) {
+    response.headers.set('cache-control', HTML_CACHE_CONTROL)
+  }
+  return response
 })
 
 export default app

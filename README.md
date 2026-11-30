@@ -70,6 +70,7 @@ npm run publish:cloudflare   # 公開する
 
 `publish:cloudflare` は、`main` が GitHub の最新と一致し、コミットしていない変更がないときだけ進む。lint、テスト、ビルドのあと、`yes` と入力すると公開する (`scripts/publish.sh`)。初回は `npx wrangler login` で Cloudflare にログインする。公開先の独自ドメインや、`workers.dev` の URL を作らないことは `wrangler.jsonc` で指定する。
 
+- HTML には `Cache-Control: no-transform` を付けて、Cloudflare が配信の途中でアクセス解析などのプログラムを追加しないようにする。公開したら、配信された HTML に何も追加されていないことを確認する
 - すべての応答にヘッダーを付けるため、毎回 Worker を通す。Workers の無料枠 (1 日 10 万リクエスト) を超えると、画面が開けなくなる
 - 公開する URL (ドメイン) を後から変えると、各自のブラウザに保存した幹事の設定、回答を直すための情報、集金データは引き継がれず、配った招待状の URL も変わる
 - 公開をやめるときは、Cloudflare の画面で Worker と独自ドメインの設定を削除し、DNS レコードが残っていないことを確認する

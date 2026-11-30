@@ -5,9 +5,10 @@ const env = {
   ASSETS: {
     // 本物の応答と同じく、ヘッダーを書き換えられない応答を返す。
     fetch: async (request: Request) => {
-      const found = new URL(request.url).pathname === '/'
-      const res = await fetch(`data:text/html,${found ? 'page' : ''}`)
-      return found ? res : new Response('not found', { status: 404 })
+      const path = new URL(request.url).pathname
+      if (path === '/') return fetch('data:text/html;charset=utf-8,page')
+      if (path === '/app.js') return fetch('data:text/javascript,script')
+      return new Response('not found', { status: 404 })
     },
   },
 }
@@ -18,6 +19,16 @@ describe('配信するサーバー', () => {
     const res = await get('/')
     expect(res.status).toBe(200)
     expect(await res.text()).toBe('page')
+  })
+
+  test('HTML は、配信の途中で書き換えられない指定を付ける', async () => {
+    expect((await get('/')).headers.get('cache-control')).toBe('public, max-age=0, must-revalidate, no-transform')
+  })
+
+  test('HTML 以外は、圧縮できるように指定を足さない', async () => {
+    const res = await get('/app.js')
+    expect(await res.text()).toBe('script')
+    expect(res.headers.get('cache-control') ?? '').not.toContain('no-transform')
   })
 
   test.each(['/', '/missing'])('%s の応答にも安全用のヘッダーを付ける', async (path) => {
