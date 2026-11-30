@@ -55,12 +55,17 @@ function resetOwnerKey() {
 function showKeyDialog_(key) {
   // key は 16 進数だけなので、そのまま HTML に埋め込める。
   var html =
-    '<p>この鍵は他の人に教えないでください。</p>' +
-    '<textarea readonly rows="3" style="width:100%" onclick="this.select()">' +
+    '<p>この鍵は他の人に教えないでください。アプリの幹事の画面に貼り付けます。</p>' +
+    '<textarea id="key" readonly rows="3" style="width:100%" onclick="this.select()">' +
     key +
-    '</textarea>';
+    '</textarea>' +
+    '<button type="button" onclick="copyKey()">コピー</button> <span id="status" role="status"></span>' +
+    '<script>function copyKey(){document.getElementById("key").select();' +
+    'var ok=false;try{ok=document.execCommand("copy")}catch(e){}' +
+    'document.getElementById("status").textContent=' +
+    'ok?"コピーしました":"コピーできませんでした。選択された文字をコピーしてください"}</script>';
   SpreadsheetApp.getUi().showModalDialog(
-    HtmlService.createHtmlOutput(html).setWidth(420).setHeight(160),
+    HtmlService.createHtmlOutput(html).setWidth(420).setHeight(200),
     '幹事の鍵',
   );
 }

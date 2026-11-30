@@ -19,6 +19,13 @@ test('正規のウェブアプリの URL だけを受け付ける', () => {
   }
 })
 
+test('デプロイ ID だけを貼っても受け付ける', () => {
+  expect(parseGasInput(` ${ID} `, false)).toBe(ID)
+  for (const bad of ['AKfyshort', 'x'.repeat(60), `${ID}/exec`, `${ID}?a=1`]) {
+    expect(parseGasInput(bad, false)).toBeNull()
+  }
+})
+
 test('ID から別の送り先は作れず、偽の GAS は開発時だけ使える', () => {
   expect(gasUrl(ID, false)).toBe(`https://script.google.com/macros/s/${ID}/exec`)
   expect(gasUrl('../../evil.example.com/aaaaaaaaaaaa', false)).toBeNull()

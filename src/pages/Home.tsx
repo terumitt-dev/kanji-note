@@ -3,6 +3,7 @@ import { callGas } from '../api.ts'
 import { candidateLabels, type Picked } from '../calendar.ts'
 import { BudgetSelect } from '../components/BudgetSelect.tsx'
 import { DatePicker } from '../components/DatePicker.tsx'
+import { SetupGuide } from '../components/SetupGuide.tsx'
 import { Button, Card, ErrorText } from '../components/ui.tsx'
 import { MOCK_ID, parseGasInput } from '../gasUrl.ts'
 import { randomId } from '../ids.ts'
@@ -77,6 +78,7 @@ function Setup({ onDone }: { onDone: (owner: Owner) => void }) {
 
   return (
     <Card title="幹事の初回設定">
+      <SetupGuide />
       <form onSubmit={submit} className="space-y-3">
         {import.meta.env.DEV && (
           <p className="rounded-lg bg-amber-100 p-2 text-sm">
@@ -84,7 +86,7 @@ function Setup({ onDone }: { onDone: (owner: Owner) => void }) {
           </p>
         )}
         <label className="block text-sm">
-          ウェブアプリの URL
+          ウェブアプリの URL (デプロイ ID でも可)
           <input value={url} onChange={(e) => setUrl(e.target.value)} required autoComplete="off" />
         </label>
         <label className="block text-sm">
