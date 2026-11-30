@@ -7,6 +7,8 @@ export const MOCK_ID = 'mock'
 export function parseGasInput(input: string, allowMock: boolean): string | null {
   const text = input.trim()
   if (allowMock && text === MOCK_ID) return MOCK_ID
+  // デプロイの画面では ID と URL が並んでいるので、ID だけを貼った場合も受け付ける。
+  if (text.startsWith('AKfy') && DEPLOYMENT_ID.test(text)) return text
   return WEB_APP_URL.exec(text)?.[1] ?? null
 }
 
