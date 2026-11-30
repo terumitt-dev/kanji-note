@@ -44,6 +44,7 @@ PR と `main` への push では、Drone CI が lint、テスト、ビルドを�
 | 場所 | 内容 |
 |---|---|
 | `gas/` | 幹事のスプレッドシートに入れる Apps Script と設定ファイル |
+| `worker/` | 公開先で画面を配るサーバー (Hono) |
 | `src/` | 画面 (Hono の `hono/jsx/dom` + TypeScript + Tailwind CSS) |
 | `mock/` | 開発とテストで使う偽の GAS |
 | `tests/` | テスト |
@@ -60,9 +61,18 @@ PR と `main` への push では、Drone CI が lint、テスト、ビルドを�
 
 ### 公開
 
-GitHub Pages への公開は、GitHub Actions の「Pages に公開」を `main` で手動実行する (`.github/workflows/pages.yml`)。マージしただけでは公開されない。初回は、リポジトリの Settings → Pages で、公開元を「GitHub Actions」にする。
+公開先は Cloudflare Workers で、`worker/index.ts` (Hono) が画面のファイルに安全用の応答ヘッダーを付けて返す。回答や集金の情報は、この Worker を通らない。**マージしても公開されない。**
 
-公開する URL (ドメイン) を後から変えると、各自のブラウザに保存した幹事の設定、回答を直すための情報、集金データは引き継がれず、配った招待状の URL も変わる。
+```sh
+npm run preview:cloudflare   # 手元で Cloudflare の実行環境を動かして確認する (http://127.0.0.1:8787)
+npm run publish:cloudflare   # 公開する
+```
+
+`publish:cloudflare` は、`main` が GitHub の最新と一致し、コミットしていない変更がないときだけ進む。lint、テスト、ビルドのあと、`yes` と入力すると公開する (`scripts/publish.sh`)。初回は `npx wrangler login` で Cloudflare にログインする。公開先の独自ドメインや、`workers.dev` の URL を作らないことは `wrangler.jsonc` で指定する。
+
+- すべての応答にヘッダーを付けるため、毎回 Worker を通す。Workers の無料枠 (1 日 10 万リクエスト) を超えると、画面が開けなくなる
+- 公開する URL (ドメイン) を後から変えると、各自のブラウザに保存した幹事の設定、回答を直すための情報、集金データは引き継がれず、配った招待状の URL も変わる
+- 公開をやめるときは、Cloudflare の画面で Worker と独自ドメインの設定を削除し、DNS レコードが残っていないことを確認する
 
 ### 本物の Apps Script での確認状況
 
@@ -74,4 +84,5 @@ GitHub Pages への公開は、GitHub Actions の「Pages に公開」を `main`
 | 受付の締め切り、回答の削除 | 確認済み |
 | 受付の再開、鍵の作り直し、回答を非公開にした会 | 本物では未確認 |
 | 予定金額の保存と変更、前の版からの更新 | 確認済み |
+| 公開版と同じ応答ヘッダーを付けた画面 (手元の Cloudflare の実行環境、Safari) からの接続 | 確認済み |
 | スマートフォンの実機 | 未確認 |
