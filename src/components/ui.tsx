@@ -1,6 +1,7 @@
-import type { ButtonHTMLAttributes, ReactNode } from 'react'
+import type { Child } from 'hono/jsx/dom'
+import type { JSX } from 'hono/jsx/jsx-runtime'
 
-export function Button({ variant = 'primary', className = '', ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'sub' }) {
+export function Button({ variant = 'primary', className = '', ...props }: JSX.IntrinsicElements['button'] & { variant?: 'primary' | 'sub' }) {
   const style = variant === 'primary' ? 'bg-amber-700 text-white' : 'border border-stone-300 bg-white'
   return (
     <button
@@ -11,7 +12,7 @@ export function Button({ variant = 'primary', className = '', ...props }: Button
   )
 }
 
-export function Card({ title, children }: { title: string; children: ReactNode }) {
+export function Card({ title, children }: { title: string; children: Child }) {
   return (
     <section className="space-y-3 rounded-xl border border-stone-200 bg-white p-4">
       <h2 className="font-bold">{title}</h2>

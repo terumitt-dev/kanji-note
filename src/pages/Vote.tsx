@@ -1,4 +1,4 @@
-import { type FormEvent, useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'hono/jsx/dom'
 import { type Answer, callGas } from '../api.ts'
 import { budgetLabel } from '../budget.ts'
 import { MARKS, ResultTable } from '../components/ResultTable.tsx'
@@ -6,6 +6,7 @@ import { Button, Card, ErrorText } from '../components/ui.tsx'
 import { randomId } from '../ids.ts'
 import { loadEditKey, saveEditKey } from '../storage.ts'
 import { useAsyncAction } from '../useAsyncAction.ts'
+import { inputValue } from '../events.ts'
 
 type Loaded = Awaited<ReturnType<typeof callGas<'getEvent'>>>
 
@@ -41,7 +42,7 @@ export function Vote({ gasId, eventId }: { gasId: string; eventId: string }) {
   }
   const { event, mine, responses } = data
 
-  const submit = (e: FormEvent) => {
+  const submit = (e: Event) => {
     e.preventDefault()
     setSent(false)
     sending.run(async () => {
@@ -80,7 +81,7 @@ export function Vote({ gasId, eventId }: { gasId: string; eventId: string }) {
           <form onSubmit={submit} className="space-y-3">
             <label className="block text-sm">
               名乗り（ニックネームでOK）
-              <input value={name} onChange={(e) => setName(e.target.value)} maxLength={20} required />
+              <input value={name} onChange={(e) => setName(inputValue(e))} maxLength={20} required />
             </label>
             {event.dates.map((date, i) => (
               <fieldset key={i}>
@@ -90,7 +91,7 @@ export function Vote({ gasId, eventId }: { gasId: string; eventId: string }) {
                     <Button
                       key={answer}
                       variant={answers[i] === answer ? 'primary' : 'sub'}
-                      aria-pressed={answers[i] === answer}
+                      aria-pressed={answers[i] === answer ? 'true' : 'false'}
                       onClick={() => setAnswers(answers.map((a, j) => (j === i ? answer : a)))}
                     >
                       {MARKS[answer]}

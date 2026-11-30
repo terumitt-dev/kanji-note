@@ -1,4 +1,5 @@
 import { BUDGET_OPTIONS, budgetLabel } from '../budget.ts'
+import { inputValue } from '../events.ts'
 
 export function BudgetSelect({
   value,
@@ -15,7 +16,7 @@ export function BudgetSelect({
       <select
         value={value ?? ''}
         disabled={disabled}
-        onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}
+        onChange={(e) => onChange(inputValue(e) ? Number(inputValue(e)) : null)}
       >
         <option value="">未定</option>
         {BUDGET_OPTIONS.map((budget) => (

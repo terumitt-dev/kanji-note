@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'hono/jsx/dom'
 import type { Money } from './money.ts'
 import { loadMoney, moneyStorageKey, readStoredMoney, removeMoney, saveMoney } from './storage.ts'
 

@@ -1,4 +1,4 @@
-import { type FormEvent, useRef, useState } from 'react'
+import { useRef, useState } from 'hono/jsx/dom'
 import { callGas } from '../api.ts'
 import { candidateLabels, type Picked } from '../calendar.ts'
 import { BudgetSelect } from '../components/BudgetSelect.tsx'
@@ -10,6 +10,7 @@ import { randomId } from '../ids.ts'
 import { eventHash } from '../route.ts'
 import { addEvent, loadEvents, loadOwner, type Owner, removeAllMoney, saveOwner } from '../storage.ts'
 import { useAsyncAction } from '../useAsyncAction.ts'
+import { inputChecked, inputValue } from '../events.ts'
 
 export function Home() {
   const [owner, setOwner] = useState(loadOwner)
@@ -64,7 +65,7 @@ function Setup({ onDone }: { onDone: (owner: Owner) => void }) {
   const [ownerKey, setOwnerKey] = useState('')
   const { busy, error, run } = useAsyncAction()
 
-  const submit = (event: FormEvent) => {
+  const submit = (event: Event) => {
     event.preventDefault()
     run(async () => {
       const gasId = parseGasInput(url, import.meta.env.DEV)
@@ -87,11 +88,11 @@ function Setup({ onDone }: { onDone: (owner: Owner) => void }) {
         )}
         <label className="block text-sm">
           ウェブアプリの URL (デプロイ ID でも可)
-          <input value={url} onChange={(e) => setUrl(e.target.value)} required autoComplete="off" />
+          <input value={url} onChange={(e) => setUrl(inputValue(e))} required autoComplete="off" />
         </label>
         <label className="block text-sm">
           幹事の鍵
-          <input type="password" value={ownerKey} onChange={(e) => setOwnerKey(e.target.value)} required />
+          <input type="password" value={ownerKey} onChange={(e) => setOwnerKey(inputValue(e))} required />
         </label>
         <p className="text-sm">鍵はこの端末に保存します。共用の端末では設定しないでください。</p>
         <ErrorText message={error} />
@@ -113,7 +114,7 @@ function CreateEvent({ owner }: { owner: Owner }) {
   // 同じ内容の再送では同じ ID を使い、会が二重にできないようにする。
   const pending = useRef({ content: '', eventId: '' })
 
-  const submit = (event: FormEvent) => {
+  const submit = (event: Event) => {
     event.preventDefault()
     run(async () => {
       if (picked.length === 0) throw new Error('候補日をカレンダーから選んでください。')
@@ -137,7 +138,7 @@ function CreateEvent({ owner }: { owner: Owner }) {
       <form onSubmit={submit} className="space-y-3">
         <label className="block text-sm">
           宴の名は
-          <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="例：忘年会" maxLength={60} required />
+          <input value={title} onChange={(e) => setTitle(inputValue(e))} placeholder="例：忘年会" maxLength={60} required />
         </label>
         <DatePicker
           picked={picked}
@@ -151,7 +152,7 @@ function CreateEvent({ owner }: { owner: Owner }) {
         />
         <BudgetSelect value={budget} onChange={setBudget} />
         <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={showResponses} onChange={(e) => setShowResponses(e.target.checked)} />
+          <input type="checkbox" checked={showResponses} onChange={(e) => setShowResponses(inputChecked(e))} />
           参加者にも全員の回答を見せる
         </label>
         <ErrorText message={error} />
