@@ -9,8 +9,7 @@
     "preview": "vite preview",
     "lint": "oxlint",
     "test": "vitest run",
-    "preview:cloudflare": "npm run build && wrangler dev --port 8787",
-    "publish:cloudflare": "sh scripts/publish.sh"
+    "preview:cloudflare": "npm run build && wrangler dev --port 8787"
   },
   "dependencies": {
     "hono": "^4.13.23"

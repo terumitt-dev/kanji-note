@@ -39,7 +39,7 @@ npm run build
 幹事の画面で URL に `mock`、鍵に `dev-owner-key` を入れる。データはサーバーを止めると消える。
 偽の GAS は本物の挙動をすべて再現するものではないため、`gas/` を変えたら本物でも確認する。
 
-PR と `main` への push では、Drone CI が lint、テスト、ビルドを実行する (`.drone.yml`)。
+PR と `main` への push では、Drone が lint、テスト、ビルドを実行する (`.drone.yml`)。`main` への push では、続けて公開する。
 
 | 場所 | 内容 |
 |---|---|
@@ -61,14 +61,28 @@ PR と `main` への push では、Drone CI が lint、テスト、ビルドを�
 
 ### 公開
 
-公開先は Cloudflare Workers で、`worker/index.ts` (Hono) が画面のファイルに安全用の応答ヘッダーを付けて返す。回答や集金の情報は、この Worker を通らない。**マージしても公開されない。**
+公開先は Cloudflare Workers で、`worker/index.ts` (Hono) が画面のファイルに安全用の応答ヘッダーを付けて返す。回答や集金の情報は、この Worker を通らない。
+
+**PR を `main` にマージすると、Drone が自動で公開する。** マージする前に、公開してよい内容かを確認する。PR のビルドでは公開しない。
 
 ```sh
 npm run preview:cloudflare   # 手元で Cloudflare の実行環境を動かして確認する (http://127.0.0.1:8787)
-npm run publish:cloudflare   # 公開する
 ```
 
-`publish:cloudflare` は、`main` が GitHub の最新と一致し、コミットしていない変更がないときだけ進む。lint、テスト、ビルドのあと、`yes` と入力すると公開する (`scripts/publish.sh`)。初回は `npx wrangler login` で Cloudflare にログインする。公開先の独自ドメインや、`workers.dev` の URL を作らないことは `wrangler.jsonc` で指定する。
+公開のステップのあと、`scripts/verify-deploy.mjs` が、配られている HTML がビルドした内容と同じことと、応答ヘッダーを確認する。**確認に失敗しても、公開は取り消されない。** 直す PR をマージするか、Cloudflare の画面で以前の版に戻す。Drone で古いビルドを再実行すると、古い版が公開される。
+
+公開先の独自ドメインや、`workers.dev` の URL を作らないことは `wrangler.jsonc` で指定する。
+
+#### Drone の設定
+
+| 項目 | 内容 |
+|---|---|
+| Secret `CLOUDFLARE_API_TOKEN` | このアプリの公開に必要な権限だけを持つ、期限付きの API トークン |
+| Secret `CLOUDFLARE_ACCOUNT_ID` | 公開先のアカウント ID |
+| 2 つの Secret の「Allow Pull Requests」 | **オフ** (PR のビルドに渡さない) |
+| Disable forks | **オン** |
+
+リポジトリに push できる人は、`.drone.yml` を書き換えると、これらの Secret を使える。push できる人が増える場合は、Drone の「Protected」(設定ファイルの署名の確認) の利用を検討する。
 
 - HTML には `Cache-Control: no-transform` を付けて、Cloudflare が配信の途中でアクセス解析などのプログラムを追加しないようにする。公開したら、配信された HTML に何も追加されていないことを確認する
 - すべての応答にヘッダーを付けるため、毎回 Worker を通す。Workers の無料枠 (1 日 10 万リクエスト) を超えると、画面が開けなくなる

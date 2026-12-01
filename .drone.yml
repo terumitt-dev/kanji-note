@@ -1,8 +1,12 @@
-# PR と main への push で、lint、テスト、ビルドを実行する。
-# デプロイはしないので、シークレットは使わない。
+# PR では lint、テスト、ビルドを実行する。main への push (PR のマージ) では、続けて公開する。
+# つまり、main へのマージが公開の操作になる。
 kind: pipeline
 type: kubernetes
 name: ci
+
+# 同時に 1 つだけ動かし、公開が重ならないようにする。
+concurrency:
+  limit: 1
 
 trigger:
   event: [push, pull_request]
@@ -15,24 +19,52 @@ tolerations:
     value: drone
     effect: NoSchedule
 
+# 公開に使う wrangler の実行環境 (workerd) のため、Alpine ではなく Debian のイメージを使う。
 steps:
   # node_modules は作業ディレクトリに入るので、後のステップでも使える。
   - name: install
-    image: node:24.22.3-alpine
+    image: node:24.22.3-bookworm-slim
     commands:
       - npm ci --no-audit --no-fund
 
   - name: lint
-    image: node:24.22.3-alpine
+    image: node:24.22.3-bookworm-slim
     commands:
       - npm run lint
 
   - name: test
-    image: node:24.22.3-alpine
+    image: node:24.22.3-bookworm-slim
     commands:
       - npm test
 
   - name: build
-    image: node:24.22.3-alpine
+    image: node:24.22.3-bookworm-slim
     commands:
       - npm run build
+
+  # シークレットを使うのは、このステップだけ。PR のビルドでは動かさない。
+  - name: deploy
+    image: node:24.22.3-bookworm-slim
+    environment:
+      CLOUDFLARE_API_TOKEN:
+        from_secret: CLOUDFLARE_API_TOKEN
+      CLOUDFLARE_ACCOUNT_ID:
+        from_secret: CLOUDFLARE_ACCOUNT_ID
+      WRANGLER_SEND_METRICS: "false"
+    commands:
+      - '[ -n "$CLOUDFLARE_API_TOKEN" ] || { echo "CLOUDFLARE_API_TOKEN が登録されていません"; exit 1; }'
+      - '[ -n "$CLOUDFLARE_ACCOUNT_ID" ] || { echo "CLOUDFLARE_ACCOUNT_ID が登録されていません"; exit 1; }'
+      - npx --no-install wrangler deploy
+    when:
+      branch: [main]
+      event: [push]
+
+  # 公開した画面が、ビルドしたとおりに配られているかを確認する。
+  # 失敗しても、公開は取り消されない。
+  - name: verify
+    image: node:24.22.3-bookworm-slim
+    commands:
+      - node scripts/verify-deploy.mjs https://kanji.go-lilaregard.com/
+    when:
+      branch: [main]
+      event: [push]
