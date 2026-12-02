@@ -1,11 +1,38 @@
 {
   "overrides": [
     {
-      "files": ["gas/**/*.js"],
+      "files": [
+        "gas/**/*.js"
+      ],
       "rules": {
         "no-unused-vars": "off",
         "no-control-regex": "off"
       }
+    },
+    {
+      "files": [
+        "src/state.ts",
+        "tests/**"
+      ],
+      "rules": {
+        "no-restricted-imports": "off"
+      }
     }
-  ]
+  ],
+  "rules": {
+    "no-restricted-imports": [
+      "error",
+      {
+        "paths": [
+          {
+            "name": "hono/jsx/dom",
+            "importNames": [
+              "useState"
+            ],
+            "message": "await のあとに状態を更新すると、消えた画面が復活することがある。src/state.ts の useState を使う。"
+          }
+        ]
+      }
+    ]
+  }
 }

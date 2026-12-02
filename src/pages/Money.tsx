@@ -1,4 +1,4 @@
-import { useState } from 'hono/jsx/dom'
+import { useState } from '../state.ts'
 import { callGas, type VoteResponse } from '../api.ts'
 import { Button, Card, ErrorText } from '../components/ui.tsx'
 import { randomId } from '../ids.ts'

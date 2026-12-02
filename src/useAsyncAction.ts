@@ -1,4 +1,4 @@
-import { useState } from 'hono/jsx/dom'
+import { useState } from './state.ts'
 
 /** 通信中は二重に押せないようにして、失敗の内容を表示する。 */
 export function useAsyncAction() {

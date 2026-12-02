@@ -1,4 +1,4 @@
-import { useState } from 'hono/jsx/dom'
+import { useState } from '../state.ts'
 import { Button } from './ui.tsx'
 
 export function CopyField({ label, value }: { label: string; value: string }) {
