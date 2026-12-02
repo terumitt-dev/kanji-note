@@ -78,7 +78,7 @@ npm run preview:cloudflare   # 手元で Cloudflare の実行環境を動かし�
 
 | 項目 | 内容 |
 |---|---|
-| Secret `CLOUDFLARE_API_TOKEN` | このアプリの公開に必要な権限だけを持つ、期限付きの API トークン |
+| Secret `CLOUDFLARE_API_TOKEN` | 期限付きの API トークン。権限は、この Worker (`kanji-note`) の Individual Workers Editor と、公開先ドメインの Workers Routes Write だけにする (アカウント全体の Workers Admin は付けない) |
 | Secret `CLOUDFLARE_ACCOUNT_ID` | 公開先のアカウント ID |
 | 2 つの Secret の「Allow Pull Requests」 | **オフ** (PR のビルドに渡さない) |
 | Disable forks | **オン** |
