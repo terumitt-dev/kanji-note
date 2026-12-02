@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'hono/jsx/dom'
+import { useCallback, useEffect } from 'hono/jsx/dom'
+import { useState } from '../state.ts'
 import { callGas } from '../api.ts'
 import { BudgetSelect } from '../components/BudgetSelect.tsx'
 import { CopyField } from '../components/CopyField.tsx'

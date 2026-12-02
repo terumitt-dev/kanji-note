@@ -1,4 +1,4 @@
-import { useState } from 'hono/jsx/dom'
+import { useState } from '../state.ts'
 import { type Month, monthCells, type Picked, shiftMonth, TIME_OPTIONS, toggleDate, toIsoDate } from '../calendar.ts'
 import { dateLabel } from '../dates.ts'
 import { Button } from './ui.tsx'

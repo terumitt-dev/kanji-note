@@ -1,4 +1,5 @@
-import { useRef, useState } from 'hono/jsx/dom'
+import { useRef } from 'hono/jsx/dom'
+import { useState } from '../state.ts'
 import { callGas } from '../api.ts'
 import { candidateLabels, type Picked } from '../calendar.ts'
 import { BudgetSelect } from '../components/BudgetSelect.tsx'
