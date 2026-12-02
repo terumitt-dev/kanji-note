@@ -31,6 +31,12 @@ export function Vote({ gasId, eventId }: { gasId: string; eventId: string }) {
     // 初回と、開く会が変わったときだけ読み込む。
   }, [load])
 
+  // 参加者の画面にはアプリの名前を出さず、タブにも会の名前を出す。
+  const title = data?.event.title
+  useEffect(() => {
+    document.title = title ?? '日程調整'
+  }, [title])
+
   if (!data) {
     return (
       <>
@@ -66,17 +72,17 @@ export function Vote({ gasId, eventId }: { gasId: string; eventId: string }) {
 
   return (
     <>
-      <h2 className="text-xl font-bold">{event.title}</h2>
+      <h1 className="text-2xl font-bold">{event.title}</h1>
       {event.budget && <p>💰 お一人 {budgetLabel(event.budget)}（予定）</p>}
       {event.closed ? (
         <p className="rounded-lg bg-stone-200 p-3">受付は締め切りました。また次の宴で！</p>
       ) : (
         <Card title={mine ? '予定、やっぱり変える' : '宴への参上、いつなら？'}>
           <p className="text-sm">
-            回答は、幹事の Google スプレッドシートに保存されます。心当たりのない URL では入力しないでください。
+            回答は、この会を作った人の Google スプレッドシートに保存されます。心当たりのない URL では入力しないでください。
             {event.showResponses
               ? '名前と回答は、この URL を知っている人に見えます。'
-              : '名前と回答は、幹事にだけ見えます。'}
+              : '名前と回答は、この会を作った人にだけ見えます。'}
           </p>
           <form onSubmit={submit} className="space-y-3">
             <label className="block text-sm">

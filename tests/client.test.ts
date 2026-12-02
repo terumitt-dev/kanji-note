@@ -2,7 +2,8 @@ import { expect, test } from 'vitest'
 import { candidateLabels, monthCells, shiftMonth, TIME_OPTIONS, toggleDate } from '../src/calendar.ts'
 import { dateLabel } from '../src/dates.ts'
 import { gasUrl, parseGasInput } from '../src/gasUrl.ts'
-import { eventHash, parseRoute } from '../src/route.ts'
+import { errorMessage } from '../src/api.ts'
+import { eventHash, isParticipantPage, parseRoute } from '../src/route.ts'
 
 const ID = 'AKfycb' + 'x'.repeat(40)
 
@@ -73,4 +74,17 @@ test('時間の選択肢は 10:00 から 23:30 まで', () => {
 
 test('説明ページを開ける', () => {
   expect(parseRoute('#/about')).toEqual({ page: 'about' })
+})
+
+test('アプリの名前「幹事ノート」は、参加者も開く画面には出さない', () => {
+  expect(isParticipantPage('vote')).toBe(true)
+  expect(isParticipantPage('about')).toBe(true)
+  for (const page of ['home', 'admin', 'money'] as const) expect(isParticipantPage(page)).toBe(false)
+})
+
+test('参加者の回答が拒否されたとき、幹事の鍵の確認を求めない', () => {
+  expect(errorMessage('submitResponse', 'forbidden')).not.toContain('幹事')
+  expect(errorMessage('setClosed', 'forbidden')).toContain('幹事の鍵')
+  expect(errorMessage('submitResponse', 'closed')).toBe('この会の受付は締め切られました。')
+  expect(errorMessage('getEvent', undefined)).toBe('エラーが起きました。')
 })

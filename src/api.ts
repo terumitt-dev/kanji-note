@@ -49,6 +49,19 @@ const MESSAGES: Record<string, string> = {
   busy: '混み合っています。少し待ってからやり直してください。',
 }
 
+// 参加者の操作で返るエラー。「幹事の鍵」は参加者は持っていないので、別の文にする。
+const PARTICIPANT_MESSAGES: Partial<Record<keyof Actions, Record<string, string>>> = {
+  submitResponse: {
+    forbidden: 'この回答は、このブラウザからは直せません。会を作った人に、古い回答の削除を頼んでください。',
+  },
+}
+
+/** Apps Script が返したエラーを、画面に出す文にする。 */
+export function errorMessage(action: keyof Actions, error: string | undefined): string {
+  const code = error ?? ''
+  return PARTICIPANT_MESSAGES[action]?.[code] ?? MESSAGES[code] ?? 'エラーが起きました。'
+}
+
 export async function callGas<K extends keyof Actions>(
   gasId: string,
   action: K,
@@ -70,6 +83,6 @@ export async function callGas<K extends keyof Actions>(
   } catch {
     throw new Error('通信できませんでした。電波の状態と、ウェブアプリの公開設定を確認してください。')
   }
-  if (!result.ok) throw new Error(MESSAGES[result.error ?? ''] ?? 'エラーが起きました。')
+  if (!result.ok) throw new Error(errorMessage(action, result.error))
   return result.data as Actions[K][1]
 }

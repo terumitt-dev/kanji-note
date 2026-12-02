@@ -16,6 +16,16 @@ export function parseRoute(hash: string): Route {
   return { page: 'home' }
 }
 
+/** アプリの名前。幹事の画面だけに出し、参加者が開く画面 (投票と説明) には出さない。 */
+export const APP_NAME = '幹事ノート'
+
+const PARTICIPANT_PAGES: Route['page'][] = ['vote', 'about']
+
+/** 参加者も開く画面か。説明ページは投票ページのフッターから開ける。 */
+export function isParticipantPage(page: Route['page']): boolean {
+  return PARTICIPANT_PAGES.includes(page)
+}
+
 export function eventHash(page: EventPage, gasId: string, eventId: string): string {
   return `#${PATHS[page]}?${new URLSearchParams({ g: gasId, e: eventId })}`
 }
