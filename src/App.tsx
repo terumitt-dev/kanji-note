@@ -1,9 +1,9 @@
+import { useEffect } from 'hono/jsx/dom'
 import { About } from './pages/About.tsx'
 import { Admin } from './pages/Admin.tsx'
 import { Home } from './pages/Home.tsx'
 import { Money } from './pages/Money.tsx'
 import { Vote } from './pages/Vote.tsx'
-import { useEffect } from 'hono/jsx/dom'
 import { APP_NAME, isParticipantPage, type Route, useRoute } from './route.ts'
 
 const EVENT_PAGES = { vote: Vote, admin: Admin, money: Money }

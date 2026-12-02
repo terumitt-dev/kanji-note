@@ -8,6 +8,9 @@ import { loadEditKey, saveEditKey } from '../storage.ts'
 import { useAsyncAction } from '../useAsyncAction.ts'
 import { inputValue } from '../events.ts'
 
+// 会の名前を読み込むまでの見出しとタブ名。
+const LOADING_TITLE = '日程調整'
+
 type Loaded = Awaited<ReturnType<typeof callGas<'getEvent'>>>
 
 export function Vote({ gasId, eventId }: { gasId: string; eventId: string }) {
@@ -34,12 +37,13 @@ export function Vote({ gasId, eventId }: { gasId: string; eventId: string }) {
   // 参加者の画面にはアプリの名前を出さず、タブにも会の名前を出す。
   const title = data?.event.title
   useEffect(() => {
-    document.title = title ?? '日程調整'
+    document.title = title ?? LOADING_TITLE
   }, [title])
 
   if (!data) {
     return (
       <>
+        <h1 className="text-2xl font-bold">{LOADING_TITLE}</h1>
         {loading.busy && <p>読み込み中…</p>}
         <ErrorText message={loading.error} />
         {loading.error && <Button onClick={() => loading.run(load)}>もう一度読み込む</Button>}
