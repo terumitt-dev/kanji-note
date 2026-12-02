@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'hono/jsx/dom'
 import { callGas } from '../api.ts'
 import { BudgetSelect } from '../components/BudgetSelect.tsx'
 import { CopyField } from '../components/CopyField.tsx'
+import { DecisionMessage } from '../components/DecisionMessage.tsx'
 import { ResultTable } from '../components/ResultTable.tsx'
 import { Button, Card, ErrorText } from '../components/ui.tsx'
 import { eventHash } from '../route.ts'
@@ -99,6 +100,7 @@ export function Admin({ gasId, eventId }: { gasId: string; eventId: string }) {
           >
             {data.event.closed ? '受付を再開する' : '受付を締め切る'}
           </Button>
+          <DecisionMessage key={eventId} title={data.event.title} dates={data.event.dates} budget={data.event.budget} />
         </>
       )}
       <Button variant="sub" disabled={busy} onClick={() => run(load)}>
