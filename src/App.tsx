@@ -1,9 +1,10 @@
+import { useEffect } from 'hono/jsx/dom'
 import { About } from './pages/About.tsx'
 import { Admin } from './pages/Admin.tsx'
 import { Home } from './pages/Home.tsx'
 import { Money } from './pages/Money.tsx'
 import { Vote } from './pages/Vote.tsx'
-import { type Route, useRoute } from './route.ts'
+import { APP_NAME, isParticipantPage, type Route, useRoute } from './route.ts'
 
 const EVENT_PAGES = { vote: Vote, admin: Admin, money: Money }
 
@@ -14,9 +15,14 @@ function EventPage({ page, gasId, eventId }: Extract<Route, { eventId: string }>
 
 export function App() {
   const route = useRoute()
+  const participant = isParticipantPage(route.page)
+  useEffect(() => {
+    // 投票ページは会の名前を、説明ページは自分で題名を付ける。
+    if (!participant) document.title = APP_NAME
+  }, [participant])
   return (
     <main className="mx-auto max-w-xl space-y-4 p-4">
-      <h1 className="text-2xl font-bold">幹事ノート</h1>
+      {!participant && <h1 className="text-2xl font-bold">{APP_NAME}</h1>}
       {/*
         ページは必ず div で包む。hono/jsx/dom (4.13.23) は、複数の要素を返す部品の後ろに別の要素があると、
         更新のたびに中の要素を入れ直し、入力欄からカーソルが外れる (1 文字しか入力できない)。
