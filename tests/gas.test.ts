@@ -205,7 +205,15 @@ describe('一人当たりの予定金額', () => {
 describe('会の一覧・変更・削除 (どの端末からでも同じ)', () => {
   const OTHER = '6'.repeat(32)
   const list = () => call('listEvents', { ownerKey: KEY }).data.events
-  const update = (params: object) => call('updateEvent', { ownerKey: KEY, eventId: EVENT, title: '忘年会', ...params })
+  // 画面と同じく、開いたときの候補日を previousDates に入れる。テストで指定したときはそれを使う。
+  const update = (params: object) =>
+    call('updateEvent', {
+      ownerKey: KEY,
+      eventId: EVENT,
+      title: '忘年会',
+      ...('previousDates' in params ? {} : { previousDates: view().data.event.dates }),
+      ...params,
+    })
   const answersOf = () => view().data.responses.map((r: { answers: string[] }) => r.answers)
 
   beforeEach(() => {
@@ -292,6 +300,33 @@ describe('会の一覧・変更・削除 (どの端末からでも同じ)', () =
     const rows = gas.sheets.get('responses')!.rows
     expect(rows.slice(1).map((r) => r[0])).toEqual([OTHER])
     expect(call('deleteEvent', { ownerKey: KEY, eventId: EVENT }).error).toBe('not_found')
+  })
+
+  test('ほかの会の回答は、候補日を変えても書き換わらない', () => {
+    call('createEvent', { ownerKey: KEY, eventId: OTHER, title: '新年会', dates: ['1/8'], showResponses: true })
+    vote(ALICE)
+    call('submitResponse', { eventId: OTHER, ...BOB, name: 'はなこ', answers: ['maybe'] })
+    update({ dates: ['12/19'] })
+    expect(call('getEvent', { eventId: OTHER }).data.responses[0].answers).toEqual(['maybe'])
+    expect(answersOf()).toEqual([['no']])
+  })
+
+  test('候補日と回答を読む操作も、変更と同じロックの中で動く (変更の途中を返さない)', () => {
+    gas.lockedActions.length = 0
+    view()
+    call('getEventAsOwner', { ownerKey: KEY, eventId: EVENT })
+    list()
+    update({ dates: ['12/19'], previousDates: ['12/18', '12/19'] })
+    expect(gas.lockedActions).toEqual(['getEvent', 'getEventAsOwner', 'listEvents', 'updateEvent'])
+  })
+
+  test('別の端末で候補日が変わったあとの古い画面からの変更は、保存しない', () => {
+    vote(ALICE)
+    update({ dates: ['12/18', '12/19', '12/25'] })
+    const stale = update({ dates: ['12/18'], previousDates: ['12/18', '12/19'] })
+    expect(stale.error).toBe('dates_changed')
+    expect(view().data.event.dates).toEqual(['12/18', '12/19', '12/25'])
+    expect(update({ previousDates: undefined, dates: ['12/18'] }).error).toBe('dates_changed')
   })
 
   test('削除した会には投票できない', () => {

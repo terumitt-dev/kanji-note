@@ -21,8 +21,8 @@ function createSheet() {
     deleteRow: (n) => void rows.splice(n - 1, 1),
     getDataRange: () => ({ getValues: () => rows.map((r) => [...r]) }),
     getRange: (row, column) => ({
-      setValues: ([values]) => {
-        values.forEach((v, i) => (rows[row - 1][column - 1 + i] = store(v)))
+      setValues: (values) => {
+        values.forEach((line, r) => line.forEach((v, i) => (rows[row - 1 + r][column - 1 + i] = store(v))))
       },
     }),
   }
@@ -31,6 +31,9 @@ function createSheet() {
 export function createFakeGas({ ownerKey } = {}) {
   const sheets = new Map()
   const properties = new Map(ownerKey ? [['OWNER_KEY', ownerKey]] : [])
+  /** ロックの中で動いた操作の名前。ロックが要る操作を、テストで確かめるため。 */
+  const lockedActions = []
+  let current = ''
   const context = vm.createContext({
     console,
     SpreadsheetApp: {
@@ -51,7 +54,13 @@ export function createFakeGas({ ownerKey } = {}) {
       }),
     },
     LockService: {
-      getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} }),
+      getScriptLock: () => ({
+        tryLock: () => {
+          lockedActions.push(current)
+          return true
+        },
+        releaseLock: () => {},
+      }),
     },
     Utilities: {
       getUuid: () => randomUUID(),
@@ -74,7 +83,15 @@ export function createFakeGas({ ownerKey } = {}) {
 
   return {
     sheets,
+    lockedActions,
     /** 本文の文字列を渡し、応答の JSON 文字列を受け取る。 */
-    post: (contents) => context.doPost({ postData: { contents } }).text,
+    post: (contents) => {
+      try {
+        current = JSON.parse(contents).action ?? ''
+      } catch {
+        current = ''
+      }
+      return context.doPost({ postData: { contents } }).text
+    },
   }
 }

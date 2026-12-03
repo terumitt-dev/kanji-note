@@ -51,8 +51,8 @@ export function Admin({ gasId, eventId }: { gasId: string; eventId: string }) {
   const shareUrl = `${location.origin}${location.pathname}${eventHash('vote', gasId, eventId)}`
 
   /** 失敗したら例外を投げる。エラーは、入力欄の近くに出すため、変更の画面で表示する。 */
-  const saveEdit = async (title: string, dates: string[]) => {
-    await callGas(gasId, 'updateEvent', { ownerKey, eventId, title, dates })
+  const saveEdit = async (title: string, dates: string[], previousDates: string[]) => {
+    await callGas(gasId, 'updateEvent', { ownerKey, eventId, title, dates, previousDates })
     run(load)
   }
 

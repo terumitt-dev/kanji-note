@@ -45,7 +45,17 @@ type Actions = {
     object,
   ]
   listEvents: [{ ownerKey: string }, { events: EventSummary[] }]
-  updateEvent: [{ ownerKey: string; eventId: string; title: string; dates: string[] }, object]
+  updateEvent: [
+    {
+      ownerKey: string
+      eventId: string
+      title: string
+      dates: string[]
+      /** 変更の画面を開いたときの候補日。別の端末で変わっていたら、保存しない。 */
+      previousDates: string[]
+    },
+    object,
+  ]
   deleteEvent: [{ ownerKey: string; eventId: string }, object]
   setClosed: [{ ownerKey: string; eventId: string; closed: boolean }, object]
   setBudget: [{ ownerKey: string; eventId: string; budget: number | null }, object]
@@ -68,7 +78,10 @@ const OLD_GAS = 'できませんでした。Apps Script が古いかもしれま
 // 参加者の操作: 「幹事の鍵」は参加者は持っていないので、別の文にする。
 // 会の変更と削除: 画面で入力を確かめてから送るので、invalid_request は、ほぼ古い Apps Script (知らない操作)。
 const ACTION_MESSAGES: Partial<Record<keyof Actions, Record<string, string>>> = {
-  updateEvent: { invalid_request: OLD_GAS },
+  updateEvent: {
+    invalid_request: OLD_GAS,
+    dates_changed: '別の端末で候補日が変わっています。「やめる」を押して「最新の状態にする」を押してから、やり直してください。',
+  },
   deleteEvent: { invalid_request: OLD_GAS },
   submitResponse: {
     forbidden: 'この回答は、このブラウザからは直せません。会を作った人に、古い回答の削除を頼んでください。',

@@ -20,7 +20,7 @@ export function EditEvent({
   dates: string[]
   hasResponses: boolean
   busy: boolean
-  onSave: (title: string, dates: string[]) => Promise<void>
+  onSave: (title: string, dates: string[], previousDates: string[]) => Promise<void>
 }) {
   const [open, setOpen] = useState(false)
   const [newTitle, setNewTitle] = useState(title)
@@ -63,7 +63,7 @@ export function EditEvent({
     }
     setError('')
     saving.run(async () => {
-      await onSave(newTitle.trim(), result.dates)
+      await onSave(newTitle.trim(), result.dates, dates)
       cancel()
     })
   }
