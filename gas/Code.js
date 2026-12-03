@@ -100,11 +100,13 @@ function doPost(e) {
     if (!Object.prototype.hasOwnProperty.call(ACTIONS, request.action)) fail_('invalid_request');
     if (handler.ownerOnly) requireOwner_(request.ownerKey);
 
-    var data = handler.write
-      ? withLock_(function () {
-          return handler.run(request);
-        })
-      : handler.run(request);
+    // 読むだけの操作もロックの中で行う。会の変更の途中 (候補日は新しく、回答は古い並び) を返さないため。
+    var data =
+      handler.write || handler.read
+        ? withLock_(function () {
+            return handler.run(request);
+          }, handler.write === true)
+        : handler.run(request);
     return json_({ ok: true, data: data });
   } catch (err) {
     if (err && err.appCode) return json_({ ok: false, error: err.appCode });
@@ -124,25 +126,25 @@ var ACTIONS = {
   setClosed: { ownerOnly: true, write: true, run: setClosed_ },
   setBudget: { ownerOnly: true, write: true, run: setBudget_ },
   deleteResponse: { ownerOnly: true, write: true, run: deleteResponse_ },
+  listEvents: { ownerOnly: true, read: true, run: listEvents_ },
+  updateEvent: { ownerOnly: true, write: true, run: updateEvent_ },
+  deleteEvent: { ownerOnly: true, write: true, run: deleteEvent_ },
   getEventAsOwner: {
     ownerOnly: true,
+    read: true,
     run: function (request) {
       var found = findEvent_(request.eventId);
       return { event: found.event, responses: listResponses_(found.event.id).map(publicResponse_) };
     },
   },
-  getEvent: { run: getEvent_ },
+  getEvent: { read: true, run: getEvent_ },
   submitResponse: { write: true, run: submitResponse_ },
 };
 
 function createEvent_(request) {
   var id = requireId_(request.eventId);
   var title = requireText_(request.title, LIMITS.title);
-  var dates = request.dates;
-  if (!Array.isArray(dates) || dates.length < 1 || dates.length > LIMITS.dates) fail_('invalid_request');
-  dates = dates.map(function (d) {
-    return requireText_(d, LIMITS.dateLabel);
-  });
+  var dates = requireDates_(request.dates);
   var budget = requireBudget_(request.budget);
 
   var sheet = sheet_(SHEETS.events);
@@ -183,6 +185,64 @@ function setBudget_(request) {
   return {};
 }
 
+/** 幹事が作った会の一覧。新しい順。どの端末からでも同じ一覧を出すため、シートから読む。 */
+function listEvents_() {
+  var rows = readRows_(sheet_(SHEETS.events));
+  var events = [];
+  for (var i = rows.length - 1; i >= 0; i--) {
+    events.push({ id: String(rows[i][0]), title: String(rows[i][1]), closed: String(rows[i][4]) === 'true' });
+  }
+  return { events: events };
+}
+
+/**
+ * 会の名前と候補日を変える。
+ * 回答は候補日の文字で対応させる。残った日の回答はそのまま、外した日の回答は消し、
+ * 足した日は未回答 ('') にする。会の ID は変えないので、配った招待状の URL はそのまま使える。
+ */
+function updateEvent_(request) {
+  var title = requireText_(request.title, LIMITS.title);
+  var dates = requireDates_(request.dates);
+  var found = findEvent_(request.eventId);
+  var oldDates = found.event.dates;
+  // 画面を開いたあとに、別の端末で候補日が変わっていたら拒否する。古い画面で上書きして、
+  // 別の端末で足した日やその回答を消さないため。
+  if (JSON.stringify(request.previousDates) !== JSON.stringify(oldDates)) fail_('dates_changed');
+
+  // 回答の列はまとめて 1 回で書き、会の行 (名前と候補日) も 1 回で書く。
+  // 書き込みの回数を減らし、途中で止まったときに候補日と回答の並びがずれる時間を短くする。
+  var sheet = sheet_(SHEETS.responses);
+  var rows = readRows_(sheet);
+  var changed = false;
+  var column = rows.map(function (row) {
+    if (row[0] !== found.event.id) return String(row[3]);
+    changed = true;
+    var oldAnswers = JSON.parse(row[3]);
+    return JSON.stringify(
+      dates.map(function (date) {
+        var index = oldDates.indexOf(date);
+        return index === -1 ? '' : oldAnswers[index] || '';
+      }),
+    );
+  });
+  if (changed) writeColumn_(sheet, 2, 4, column);
+  writeRow_(found.sheet, found.rowNumber, [title, JSON.stringify(dates)], 2);
+  return {};
+}
+
+/** 会と、その会の回答をすべて消す。 */
+function deleteEvent_(request) {
+  var found = findEvent_(request.eventId);
+  var sheet = sheet_(SHEETS.responses);
+  var rows = readRows_(sheet);
+  // 下の行から消す。上から消すと、残りの行の番号がずれるため。
+  for (var i = rows.length - 1; i >= 0; i--) {
+    if (rows[i][0] === found.event.id) sheet.deleteRow(i + 2);
+  }
+  found.sheet.deleteRow(found.rowNumber);
+  return {};
+}
+
 function deleteResponse_(request) {
   var eventId = requireId_(request.eventId);
   var responseId = requireId_(request.responseId);
@@ -217,6 +277,11 @@ function getEvent_(request) {
 function submitResponse_(request) {
   var event = findEvent_(request.eventId).event;
   if (event.closed) fail_('closed');
+  // 投票の画面を開いている間に、幹事が候補日を変えた場合。古い候補日のまま回答を保存しない。
+  // 前の版の画面は dates を送らないので、そのときは数の確認だけにする。
+  if (request.dates !== undefined && JSON.stringify(request.dates) !== JSON.stringify(event.dates)) {
+    fail_('dates_changed');
+  }
   var responseId = requireId_(request.responseId);
   var editToken = requireId_(request.editToken);
   var name = requireText_(request.name, LIMITS.name);
@@ -275,6 +340,19 @@ function requireText_(value, maxLength) {
   return text;
 }
 
+/** 候補日の一覧。同じ文字の候補日が 2 つあると、回答を対応させられないので拒否する。 */
+function requireDates_(value) {
+  if (!Array.isArray(value) || value.length < 1 || value.length > LIMITS.dates) fail_('invalid_request');
+  var dates = value.map(function (d) {
+    return requireText_(d, LIMITS.dateLabel);
+  });
+  var duplicated = dates.some(function (d, i) {
+    return dates.indexOf(d) !== i;
+  });
+  if (duplicated) fail_('invalid_request');
+  return dates;
+}
+
 /** 保存する値を返す。未定は ''。 */
 function requireBudget_(value) {
   if (value === undefined || value === null) return '';
@@ -329,8 +407,18 @@ function appendRow_(sheet, values) {
   sheet.appendRow(asText_(values));
 }
 
-function writeRow_(sheet, rowNumber, values) {
-  sheet.getRange(rowNumber, 1, 1, values.length).setValues([asText_(values)]);
+/** firstColumn を省くと、1 列目から書く。 */
+function writeRow_(sheet, rowNumber, values, firstColumn) {
+  sheet.getRange(rowNumber, firstColumn || 1, 1, values.length).setValues([asText_(values)]);
+}
+
+/** 1 つの列の、firstRow 行目から下を、まとめて書く。 */
+function writeColumn_(sheet, firstRow, columnNumber, values) {
+  sheet.getRange(firstRow, columnNumber, values.length, 1).setValues(
+    asText_(values).map(function (v) {
+      return [v];
+    }),
+  );
 }
 
 function writeCell_(sheet, rowNumber, columnNumber, value) {
@@ -386,12 +474,12 @@ function publicResponse_(r) {
   return { responseId: r.responseId, name: r.name, answers: r.answers };
 }
 
-function withLock_(fn) {
+function withLock_(fn, flush) {
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(10000)) fail_('busy');
   try {
     var result = fn();
-    SpreadsheetApp.flush();
+    if (flush) SpreadsheetApp.flush();
     return result;
   } finally {
     lock.releaseLock();

@@ -69,7 +69,13 @@ export function Vote({ gasId, eventId }: { gasId: string; eventId: string }) {
           )
         }
       }
-      await callGas(gasId, 'submitResponse', { eventId, ...key, name, answers: answers as Answer[] })
+      await callGas(gasId, 'submitResponse', {
+        eventId,
+        ...key,
+        name,
+        answers: answers as Answer[],
+        dates: event.dates,
+      })
       setSent(true)
       await load()
     })
@@ -89,6 +95,11 @@ export function Vote({ gasId, eventId }: { gasId: string; eventId: string }) {
               ? '名前と回答は、この URL を知っている人に見えます。'
               : '名前と回答は、この会を作った人にだけ見えます。'}
           </p>
+          {mine?.answers.some((a) => !a) && (
+            <p role="status" className="rounded-lg bg-amber-100 p-2 text-sm">
+              候補日が増えました。新しい日にも ○△× を選んで、「返事を書き直す」を押してください。
+            </p>
+          )}
           <form onSubmit={submit} className="space-y-3">
             <label className="block text-sm">
               名乗り（ニックネームでOK）

@@ -2,6 +2,7 @@
 // 手元の開発サーバーとテストで使う。本物の Google の挙動を保証するものではない。
 import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import vm from 'node:vm'
 
 // 本物のシートと同じく、先頭の ' は文字列の目印として取り除く。
@@ -20,8 +21,8 @@ function createSheet() {
     deleteRow: (n) => void rows.splice(n - 1, 1),
     getDataRange: () => ({ getValues: () => rows.map((r) => [...r]) }),
     getRange: (row, column) => ({
-      setValues: ([values]) => {
-        values.forEach((v, i) => (rows[row - 1][column - 1 + i] = store(v)))
+      setValues: (values) => {
+        values.forEach((line, r) => line.forEach((v, i) => (rows[row - 1 + r][column - 1 + i] = store(v))))
       },
     }),
   }
@@ -30,6 +31,9 @@ function createSheet() {
 export function createFakeGas({ ownerKey } = {}) {
   const sheets = new Map()
   const properties = new Map(ownerKey ? [['OWNER_KEY', ownerKey]] : [])
+  /** ロックの中で動いた操作の名前。ロックが要る操作を、テストで確かめるため。 */
+  const lockedActions = []
+  let current = ''
   const context = vm.createContext({
     console,
     SpreadsheetApp: {
@@ -50,7 +54,13 @@ export function createFakeGas({ ownerKey } = {}) {
       }),
     },
     LockService: {
-      getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} }),
+      getScriptLock: () => ({
+        tryLock: () => {
+          lockedActions.push(current)
+          return true
+        },
+        releaseLock: () => {},
+      }),
     },
     Utilities: {
       getUuid: () => randomUUID(),
@@ -69,11 +79,19 @@ export function createFakeGas({ ownerKey } = {}) {
       }),
     },
   })
-  vm.runInContext(readFileSync(new URL('../gas/Code.js', import.meta.url), 'utf8'), context)
+  vm.runInContext(readFileSync(fileURLToPath(import.meta.resolve('../gas/Code.js')), 'utf8'), context)
 
   return {
     sheets,
+    lockedActions,
     /** 本文の文字列を渡し、応答の JSON 文字列を受け取る。 */
-    post: (contents) => context.doPost({ postData: { contents } }).text,
+    post: (contents) => {
+      try {
+        current = JSON.parse(contents).action ?? ''
+      } catch {
+        current = ''
+      }
+      return context.doPost({ postData: { contents } }).text
+    },
   }
 }

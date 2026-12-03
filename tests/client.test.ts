@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { candidateLabels, monthCells, shiftMonth, TIME_OPTIONS, toggleDate } from '../src/calendar.ts'
+import { candidateLabels, editedDates, monthCells, shiftMonth, TIME_OPTIONS, toggleDate } from '../src/calendar.ts'
 import { dateLabel } from '../src/dates.ts'
 import { gasUrl, parseGasInput } from '../src/gasUrl.ts'
 import { errorMessage } from '../src/api.ts'
@@ -87,4 +87,21 @@ test('参加者の回答が拒否されたとき、幹事の鍵の確認を求�
   expect(errorMessage('setClosed', 'forbidden')).toContain('幹事の鍵')
   expect(errorMessage('submitResponse', 'closed')).toBe('この会の受付は締め切られました。')
   expect(errorMessage('getEvent', undefined)).toBe('エラーが起きました。')
+})
+
+test('候補日の変更は、残す日を前に、足す日を後ろに並べる', () => {
+  expect(editedDates(['12/18', '12/19'], [false, true], ['12/25'])).toEqual({ dates: ['12/19', '12/25'], error: '' })
+})
+
+test('候補日の変更で、同じ候補日や、0 件や、上限を超えるものは止める', () => {
+  expect(editedDates(['12/18'], [true], ['12/18']).error).toContain('すでに候補にあります')
+  expect(editedDates(['12/18'], [false], []).error).not.toBe('')
+  const many = Array.from({ length: 20 }, (_, i) => `1/${i + 1}`)
+  expect(editedDates(many, many.map(() => true), ['2/1']).error).toContain('20 件まで')
+})
+
+test('会の変更と削除が古い Apps Script で拒否されたら、更新を案内する', () => {
+  expect(errorMessage('updateEvent', 'invalid_request')).toContain('コードを更新するとき')
+  expect(errorMessage('deleteEvent', 'invalid_request')).toContain('コードを更新するとき')
+  expect(errorMessage('submitResponse', 'dates_changed')).toContain('候補日が変わりました')
 })

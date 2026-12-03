@@ -35,11 +35,15 @@ export function ResultTable({
                 <div className="w-max max-w-28 break-all whitespace-normal">{r.name}</div>
                 {action && <div className="mt-1">{action(r)}</div>}
               </td>
-              {dates.map((_, i) => (
-                <td key={i} className="p-2 text-lg">
-                  {MARKS[r.answers[i]]}
-                </td>
-              ))}
+              {dates.map((_, i) => {
+                // あとから足した候補日には、回答し直すまで印がない。
+                const answer = r.answers[i]
+                return (
+                  <td key={i} className="p-2 text-lg">
+                    {answer ? MARKS[answer] : <span aria-label="未回答">−</span>}
+                  </td>
+                )
+              })}
             </tr>
           ))}
         </tbody>

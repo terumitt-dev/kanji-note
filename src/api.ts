@@ -10,7 +10,9 @@ export type EventInfo = {
   /** 一人当たりの予定金額。null は未定。古い Apps Script は、この項目を返さない。 */
   budget?: number | null
 }
-export type VoteResponse = { responseId: string; name: string; answers: Answer[] }
+/** '' は未回答。会を作ったあとに足した候補日では、回答し直すまで '' になる。 */
+export type VoteResponse = { responseId: string; name: string; answers: (Answer | '')[] }
+export type EventSummary = { id: string; title: string; closed: boolean }
 
 type Actions = {
   verifyOwner: [{ ownerKey: string }, object]
@@ -31,9 +33,30 @@ type Actions = {
   ]
   getEventAsOwner: [{ ownerKey: string; eventId: string }, { event: EventInfo; responses: VoteResponse[] }]
   submitResponse: [
-    { eventId: string; responseId: string; editToken: string; name: string; answers: Answer[] },
+    {
+      eventId: string
+      responseId: string
+      editToken: string
+      name: string
+      answers: Answer[]
+      /** 画面に出していた候補日。投票中に候補日が変わっていたら、保存しない。 */
+      dates: string[]
+    },
     object,
   ]
+  listEvents: [{ ownerKey: string }, { events: EventSummary[] }]
+  updateEvent: [
+    {
+      ownerKey: string
+      eventId: string
+      title: string
+      dates: string[]
+      /** 変更の画面を開いたときの候補日。別の端末で変わっていたら、保存しない。 */
+      previousDates: string[]
+    },
+    object,
+  ]
+  deleteEvent: [{ ownerKey: string; eventId: string }, object]
   setClosed: [{ ownerKey: string; eventId: string; closed: boolean }, object]
   setBudget: [{ ownerKey: string; eventId: string; budget: number | null }, object]
   deleteResponse: [{ ownerKey: string; eventId: string; responseId: string }, object]
@@ -49,17 +72,36 @@ const MESSAGES: Record<string, string> = {
   busy: '混み合っています。少し待ってからやり直してください。',
 }
 
-// 参加者の操作で返るエラー。「幹事の鍵」は参加者は持っていないので、別の文にする。
-const PARTICIPANT_MESSAGES: Partial<Record<keyof Actions, Record<string, string>>> = {
+const OLD_GAS = 'できませんでした。Apps Script が古いかもしれません。マニュアルの「コードを更新するとき」の手順で更新してください。'
+
+// 操作ごとに変える文。
+// 参加者の操作: 「幹事の鍵」は参加者は持っていないので、別の文にする。
+// 会の変更と削除: 画面で入力を確かめてから送るので、invalid_request は、ほぼ古い Apps Script (知らない操作)。
+const ACTION_MESSAGES: Partial<Record<keyof Actions, Record<string, string>>> = {
+  updateEvent: {
+    invalid_request: OLD_GAS,
+    dates_changed: '別の端末で候補日が変わっています。「やめる」を押して「最新の状態にする」を押してから、やり直してください。',
+  },
+  deleteEvent: { invalid_request: OLD_GAS },
   submitResponse: {
     forbidden: 'この回答は、このブラウザからは直せません。会を作った人に、古い回答の削除を頼んでください。',
+    dates_changed: '候補日が変わりました。「最新の状態にする」を押して、選び直してから送ってください。',
   },
 }
 
 /** Apps Script が返したエラーを、画面に出す文にする。 */
 export function errorMessage(action: keyof Actions, error: string | undefined): string {
   const code = error ?? ''
-  return PARTICIPANT_MESSAGES[action]?.[code] ?? MESSAGES[code] ?? 'エラーが起きました。'
+  return ACTION_MESSAGES[action]?.[code] ?? MESSAGES[code] ?? 'エラーが起きました。'
+}
+
+/** Apps Script が返したエラー。code で、古い Apps Script かどうかなどを見分ける。 */
+export class GasError extends Error {
+  readonly code: string
+  constructor(message: string, code: string) {
+    super(message)
+    this.code = code
+  }
 }
 
 export async function callGas<K extends keyof Actions>(
@@ -83,6 +125,6 @@ export async function callGas<K extends keyof Actions>(
   } catch {
     throw new Error('通信できませんでした。電波の状態と、ウェブアプリの公開設定を確認してください。')
   }
-  if (!result.ok) throw new Error(errorMessage(action, result.error))
+  if (!result.ok) throw new GasError(errorMessage(action, result.error), result.error ?? '')
   return result.data as Actions[K][1]
 }

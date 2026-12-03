@@ -1,7 +1,7 @@
-import { useRef } from 'hono/jsx/dom'
+import { useEffect, useRef } from 'hono/jsx/dom'
 import { useState } from '../state.ts'
-import { callGas } from '../api.ts'
-import { candidateLabels, type Picked } from '../calendar.ts'
+import { callGas, type EventSummary, GasError } from '../api.ts'
+import { candidateLabels, MAX_DATES, type Picked } from '../calendar.ts'
 import { BudgetSelect } from '../components/BudgetSelect.tsx'
 import { DatePicker } from '../components/DatePicker.tsx'
 import { SetupGuide } from '../components/SetupGuide.tsx'
@@ -9,13 +9,12 @@ import { Button, Card, ErrorText } from '../components/ui.tsx'
 import { MOCK_ID, parseGasInput } from '../gasUrl.ts'
 import { randomId } from '../ids.ts'
 import { eventHash } from '../route.ts'
-import { addEvent, loadEvents, loadOwner, type Owner, removeAllMoney, saveOwner } from '../storage.ts'
+import { addEvent, loadEvents, loadOwner, type Owner, removeAllMoney, replaceEvents, saveOwner } from '../storage.ts'
 import { useAsyncAction } from '../useAsyncAction.ts'
 import { inputChecked, inputValue } from '../events.ts'
 
 export function Home() {
   const [owner, setOwner] = useState(loadOwner)
-  const events = loadEvents()
 
   const disconnect = () => {
     const message =
@@ -37,19 +36,7 @@ export function Home() {
       {owner ? (
         <>
           <CreateEvent owner={owner} />
-          {events.length > 0 && (
-            <Card title="この端末で作った会">
-              <ul className="space-y-2">
-                {events.map((e) => (
-                  <li key={e.eventId}>
-                    <a className="underline" href={eventHash('admin', e.gasId, e.eventId)}>
-                      {e.title}
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </Card>
-          )}
+          <EventList owner={owner} />
           <Button variant="sub" onClick={disconnect}>
             この端末の幹事設定を消す
           </Button>
@@ -58,6 +45,80 @@ export function Home() {
         <Setup onDone={setOwner} />
       )}
     </>
+  )
+}
+
+type Listed = { events: EventSummary[]; note: string }
+
+/**
+ * 作った会の一覧。スプレッドシートから読むので、どの端末でも同じ一覧になる。
+ * 読めないときは、この端末の控えを出す。
+ */
+function EventList({ owner }: { owner: Owner }) {
+  const [listed, setListed] = useState<Listed | null>(null)
+  const { busy, run } = useAsyncAction()
+
+  const load = () =>
+    run(async () => {
+      try {
+        const { events } = await callGas(owner.gasId, 'listEvents', { ownerKey: owner.ownerKey })
+        replaceEvents(
+          owner.gasId,
+          events.map((e) => ({ gasId: owner.gasId, eventId: e.id, title: e.title })),
+        )
+        setListed({ events, note: '' })
+      } catch (e) {
+        // 一覧の処理がない古い Apps Script は、知らない操作として invalid_request を返す。
+        const note =
+          e instanceof GasError && e.code === 'invalid_request'
+            ? 'Apps Script が古いため、この端末で作った会だけを表示しています。マニュアルの「コードを更新するとき」の手順で更新すると、ほかの端末で作った会も出ます。'
+            : `一覧を読み込めなかったので、この端末に残っている控えを表示しています。${e instanceof Error ? e.message : ''}`
+        const saved = loadEvents()
+          .filter((s) => s.gasId === owner.gasId)
+          .map((s) => ({ id: s.eventId, title: s.title, closed: false }))
+        setListed({ events: saved, note })
+      }
+    })
+
+  useEffect(() => {
+    load()
+    // 開いたときに 1 回だけ読み込む。
+  }, [])
+
+  return (
+    <Card title="作った会">
+      {/* 中身の数が変わっても、後ろのボタンが入れ直されないように div で包む。 */}
+      <div className="space-y-2">
+        {listed === null ? (
+          <p className="text-sm">{busy ? '読み込み中…' : ''}</p>
+        ) : (
+          <>
+            {listed.note && (
+              <p role="alert" className="text-sm text-red-700">
+                {listed.note}
+              </p>
+            )}
+            {listed.events.length === 0 ? (
+              <p className="text-sm">まだ会はありません。</p>
+            ) : (
+              <ul className="space-y-2">
+                {listed.events.map((e) => (
+                  <li key={e.id}>
+                    <a className="underline" href={eventHash('admin', owner.gasId, e.id)}>
+                      {e.title}
+                    </a>
+                    {e.closed && <span className="ml-2 text-sm text-stone-500">(締め切り)</span>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+      </div>
+      <Button variant="sub" disabled={busy} onClick={load}>
+        {busy ? '通信中…' : '最新の状態にする'}
+      </Button>
+    </Card>
   )
 }
 
@@ -144,7 +205,7 @@ function CreateEvent({ owner }: { owner: Owner }) {
         <DatePicker
           picked={picked}
           commonTime={commonTime}
-          max={20}
+          max={MAX_DATES}
           onPickedChange={(next) => {
             setPicked(next)
             clearError()

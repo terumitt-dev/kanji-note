@@ -27,7 +27,17 @@ beforeEach(() => {
 })
 
 describe('幹事の鍵', () => {
-  const ownerActions = ['verifyOwner', 'createEvent', 'setClosed', 'setBudget', 'deleteResponse', 'getEventAsOwner']
+  const ownerActions = [
+    'verifyOwner',
+    'createEvent',
+    'setClosed',
+    'setBudget',
+    'deleteResponse',
+    'getEventAsOwner',
+    'listEvents',
+    'updateEvent',
+    'deleteEvent',
+  ]
 
   test.each(ownerActions)('%s は、鍵がないと拒否する', (action) => {
     create()
@@ -189,5 +199,138 @@ describe('一人当たりの予定金額', () => {
     set(5000)
     expect(view().data.event.closed).toBe(true)
     expect(view().data.responses).toHaveLength(1)
+  })
+})
+
+describe('会の一覧・変更・削除 (どの端末からでも同じ)', () => {
+  const OTHER = '6'.repeat(32)
+  const list = () => call('listEvents', { ownerKey: KEY }).data.events
+  // 画面と同じく、開いたときの候補日を previousDates に入れる。テストで指定したときはそれを使う。
+  const update = (params: object) =>
+    call('updateEvent', {
+      ownerKey: KEY,
+      eventId: EVENT,
+      title: '忘年会',
+      ...('previousDates' in params ? {} : { previousDates: view().data.event.dates }),
+      ...params,
+    })
+  const answersOf = () => view().data.responses.map((r: { answers: string[] }) => r.answers)
+
+  beforeEach(() => {
+    create()
+  })
+
+  test('一覧は新しい順で、締め切りもわかる', () => {
+    call('createEvent', { ownerKey: KEY, eventId: OTHER, title: '新年会', dates: ['1/8'], showResponses: true })
+    call('setClosed', { ownerKey: KEY, eventId: EVENT, closed: true })
+    expect(list()).toEqual([
+      { id: OTHER, title: '新年会', closed: false },
+      { id: EVENT, title: '忘年会', closed: true },
+    ])
+  })
+
+  test('名前を変えられ、一覧にも出る', () => {
+    expect(update({ title: '大忘年会', dates: ['12/18', '12/19'] }).ok).toBe(true)
+    expect(view().data.event.title).toBe('大忘年会')
+    expect(list()[0].title).toBe('大忘年会')
+  })
+
+  test('候補日を変えると、残った日の回答は残り、外した日の回答は消え、足した日は未回答', () => {
+    vote(ALICE, { answers: ['yes', 'no'] })
+    vote(BOB, { name: 'はなこ', answers: ['maybe', 'yes'] })
+    expect(update({ dates: ['12/19', '12/25'] }).ok).toBe(true)
+    expect(view().data.event.dates).toEqual(['12/19', '12/25'])
+    expect(answersOf()).toEqual([
+      ['no', ''],
+      ['yes', ''],
+    ])
+  })
+
+  test('候補日の並べ替えでも、回答は同じ日についていく', () => {
+    vote(ALICE, { answers: ['yes', 'no'] })
+    update({ dates: ['12/19', '12/18'] })
+    expect(answersOf()).toEqual([['no', 'yes']])
+  })
+
+  test('足した日に答えれば、回答を書き直せる', () => {
+    vote(ALICE)
+    update({ dates: ['12/18', '12/19', '12/20'] })
+    expect(vote(ALICE, { answers: ['yes', 'no', 'maybe'] }).ok).toBe(true)
+    expect(answersOf()).toEqual([['yes', 'no', 'maybe']])
+  })
+
+  test('未回答のままでは送れない', () => {
+    update({ dates: ['12/18', '12/19', '12/20'] })
+    expect(vote(ALICE, { answers: ['yes', 'no', ''] }).error).toBe('invalid_request')
+  })
+
+  test('投票の画面を開いている間に候補日が変わったら、古い候補日の回答は保存しない', () => {
+    update({ dates: ['12/19', '12/18'] })
+    expect(vote(ALICE, { dates: ['12/18', '12/19'] }).error).toBe('dates_changed')
+    expect(view().data.responses).toEqual([])
+    expect(vote(ALICE, { dates: ['12/19', '12/18'] }).ok).toBe(true)
+  })
+
+  test.each([
+    { dates: [] },
+    { dates: ['12/18', '12/18'] },
+    { dates: Array.from({ length: 21 }, (_, i) => `1/${i + 1}`) },
+    { dates: '12/18' },
+    { title: '' },
+  ])('不正な変更は拒否し、何も変えない: %j', (params) => {
+    vote(ALICE)
+    expect(update({ dates: ['12/18'], ...params }).error).toBe('invalid_request')
+    expect(view().data.event).toMatchObject({ title: '忘年会', dates: ['12/18', '12/19'] })
+    expect(answersOf()).toEqual([['yes', 'no']])
+  })
+
+  test('数式になりうる名前や候補日は拒否する', () => {
+    expect(update({ title: '=1+1', dates: ['12/18'] }).error).toBe('invalid_text')
+    expect(update({ dates: ['=1+1'] }).error).toBe('invalid_text')
+  })
+
+  test('会を削除すると、その会の回答だけが消える', () => {
+    call('createEvent', { ownerKey: KEY, eventId: OTHER, title: '新年会', dates: ['1/8'], showResponses: true })
+    vote(ALICE)
+    call('submitResponse', { eventId: OTHER, ...BOB, name: 'はなこ', answers: ['yes'] })
+    vote(BOB, { name: 'はなこ' })
+    expect(call('deleteEvent', { ownerKey: KEY, eventId: EVENT }).ok).toBe(true)
+    expect(view().error).toBe('not_found')
+    expect(list().map((e: { id: string }) => e.id)).toEqual([OTHER])
+    const rows = gas.sheets.get('responses')!.rows
+    expect(rows.slice(1).map((r) => r[0])).toEqual([OTHER])
+    expect(call('deleteEvent', { ownerKey: KEY, eventId: EVENT }).error).toBe('not_found')
+  })
+
+  test('ほかの会の回答は、候補日を変えても書き換わらない', () => {
+    call('createEvent', { ownerKey: KEY, eventId: OTHER, title: '新年会', dates: ['1/8'], showResponses: true })
+    vote(ALICE)
+    call('submitResponse', { eventId: OTHER, ...BOB, name: 'はなこ', answers: ['maybe'] })
+    update({ dates: ['12/19'] })
+    expect(call('getEvent', { eventId: OTHER }).data.responses[0].answers).toEqual(['maybe'])
+    expect(answersOf()).toEqual([['no']])
+  })
+
+  test('候補日と回答を読む操作も、変更と同じロックの中で動く (変更の途中を返さない)', () => {
+    gas.lockedActions.length = 0
+    view()
+    call('getEventAsOwner', { ownerKey: KEY, eventId: EVENT })
+    list()
+    update({ dates: ['12/19'], previousDates: ['12/18', '12/19'] })
+    expect(gas.lockedActions).toEqual(['getEvent', 'getEventAsOwner', 'listEvents', 'updateEvent'])
+  })
+
+  test('別の端末で候補日が変わったあとの古い画面からの変更は、保存しない', () => {
+    vote(ALICE)
+    update({ dates: ['12/18', '12/19', '12/25'] })
+    const stale = update({ dates: ['12/18'], previousDates: ['12/18', '12/19'] })
+    expect(stale.error).toBe('dates_changed')
+    expect(view().data.event.dates).toEqual(['12/18', '12/19', '12/25'])
+    expect(update({ previousDates: undefined, dates: ['12/18'] }).error).toBe('dates_changed')
+  })
+
+  test('削除した会には投票できない', () => {
+    call('deleteEvent', { ownerKey: KEY, eventId: EVENT })
+    expect(vote(ALICE).error).toBe('not_found')
   })
 })

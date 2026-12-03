@@ -1,13 +1,14 @@
 import { useCallback, useEffect } from 'hono/jsx/dom'
 import { useState } from '../state.ts'
-import { callGas } from '../api.ts'
+import { callGas, GasError } from '../api.ts'
 import { BudgetSelect } from '../components/BudgetSelect.tsx'
 import { CopyField } from '../components/CopyField.tsx'
 import { DecisionMessage } from '../components/DecisionMessage.tsx'
+import { EditEvent } from '../components/EditEvent.tsx'
 import { ResultTable } from '../components/ResultTable.tsx'
 import { Button, Card, ErrorText } from '../components/ui.tsx'
 import { eventHash } from '../route.ts'
-import { loadOwner } from '../storage.ts'
+import { forgetEvent, loadOwner, rememberEvent, removeMoney } from '../storage.ts'
 import { useAsyncAction } from '../useAsyncAction.ts'
 
 type Loaded = Awaited<ReturnType<typeof callGas<'getEventAsOwner'>>>
@@ -21,7 +22,10 @@ export function Admin({ gasId, eventId }: { gasId: string; eventId: string }) {
 
   const load = useCallback(async () => {
     if (!ownerKey) return
-    setData(await callGas(gasId, 'getEventAsOwner', { ownerKey, eventId }))
+    const loaded = await callGas(gasId, 'getEventAsOwner', { ownerKey, eventId })
+    // 集金の画面は、この控えから会の名前を出す。ほかの端末で名前を変えた場合も、ここでそろえる。
+    rememberEvent({ gasId, eventId, title: loaded.event.title })
+    setData(loaded)
   }, [gasId, eventId, ownerKey])
 
   useEffect(() => {
@@ -46,13 +50,37 @@ export function Admin({ gasId, eventId }: { gasId: string; eventId: string }) {
 
   const shareUrl = `${location.origin}${location.pathname}${eventHash('vote', gasId, eventId)}`
 
+  /** 失敗したら例外を投げる。エラーは、入力欄の近くに出すため、変更の画面で表示する。 */
+  const saveEdit = async (title: string, dates: string[], previousDates: string[]) => {
+    await callGas(gasId, 'updateEvent', { ownerKey, eventId, title, dates, previousDates })
+    run(load)
+  }
+
+  const deleteEvent = (title: string) => {
+    const message = `「${title}」を削除しますか？\n回答もすべて消えます。元に戻せません。\nこの端末の集金データも消えます。`
+    if (!confirm(message)) return
+    run(async () => {
+      try {
+        await callGas(gasId, 'deleteEvent', { ownerKey, eventId })
+      } catch (e) {
+        // ほかの端末で先に消していた場合も、この端末の後片付けをして戻る。
+        if (!(e instanceof GasError && e.code === 'not_found')) throw e
+      }
+      // スプレッドシートからは消えたので、この端末の控えと集金データも消す。
+      removeMoney(gasId, eventId)
+      forgetEvent(gasId, eventId)
+      location.hash = '#/'
+    })
+  }
+
   return (
     <>
       <a className="text-sm underline" href="#/">
         ← 幹事の画面に戻る
       </a>
       {data && (
-        <>
+        // 入力欄のある部品を含むので div で包む (App.tsx の注意と同じ理由)。
+        <div className="space-y-4">
           <h2 className="text-xl font-bold">{data.event.title}</h2>
           <Card title="お一人の予定金額">
             {data.event.budget === undefined ? (
@@ -101,8 +129,25 @@ export function Admin({ gasId, eventId }: { gasId: string; eventId: string }) {
           >
             {data.event.closed ? '受付を再開する' : '受付を締め切る'}
           </Button>
-          <DecisionMessage key={eventId} title={data.event.title} dates={data.event.dates} budget={data.event.budget} />
-        </>
+          {/* 候補日が変わったら選び直す。選んだ番号のまま、別の日を指さないように。 */}
+          <DecisionMessage
+            key={`${eventId}:${JSON.stringify(data.event.dates)}`}
+            title={data.event.title}
+            dates={data.event.dates}
+            budget={data.event.budget}
+          />
+          <EditEvent
+            key={JSON.stringify([data.event.title, data.event.dates])}
+            title={data.event.title}
+            dates={data.event.dates}
+            hasResponses={data.responses.length > 0}
+            busy={busy}
+            onSave={saveEdit}
+          />
+          <Button variant="sub" disabled={busy} onClick={() => deleteEvent(data.event.title)}>
+            この会を削除する
+          </Button>
+        </div>
       )}
       <Button variant="sub" disabled={busy} onClick={() => run(load)}>
         {busy ? '通信中…' : '最新の状態にする'}
