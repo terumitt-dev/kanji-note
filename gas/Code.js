@@ -124,6 +124,9 @@ var ACTIONS = {
   setClosed: { ownerOnly: true, write: true, run: setClosed_ },
   setBudget: { ownerOnly: true, write: true, run: setBudget_ },
   deleteResponse: { ownerOnly: true, write: true, run: deleteResponse_ },
+  listEvents: { ownerOnly: true, run: listEvents_ },
+  updateEvent: { ownerOnly: true, write: true, run: updateEvent_ },
+  deleteEvent: { ownerOnly: true, write: true, run: deleteEvent_ },
   getEventAsOwner: {
     ownerOnly: true,
     run: function (request) {
@@ -138,11 +141,7 @@ var ACTIONS = {
 function createEvent_(request) {
   var id = requireId_(request.eventId);
   var title = requireText_(request.title, LIMITS.title);
-  var dates = request.dates;
-  if (!Array.isArray(dates) || dates.length < 1 || dates.length > LIMITS.dates) fail_('invalid_request');
-  dates = dates.map(function (d) {
-    return requireText_(d, LIMITS.dateLabel);
-  });
+  var dates = requireDates_(request.dates);
   var budget = requireBudget_(request.budget);
 
   var sheet = sheet_(SHEETS.events);
@@ -183,6 +182,57 @@ function setBudget_(request) {
   return {};
 }
 
+/** 幹事が作った会の一覧。新しい順。どの端末からでも同じ一覧を出すため、シートから読む。 */
+function listEvents_() {
+  var rows = readRows_(sheet_(SHEETS.events));
+  var events = [];
+  for (var i = rows.length - 1; i >= 0; i--) {
+    events.push({ id: String(rows[i][0]), title: String(rows[i][1]), closed: String(rows[i][4]) === 'true' });
+  }
+  return { events: events };
+}
+
+/**
+ * 会の名前と候補日を変える。
+ * 回答は候補日の文字で対応させる。残った日の回答はそのまま、外した日の回答は消し、
+ * 足した日は未回答 ('') にする。会の ID は変えないので、配った招待状の URL はそのまま使える。
+ */
+function updateEvent_(request) {
+  var title = requireText_(request.title, LIMITS.title);
+  var dates = requireDates_(request.dates);
+  var found = findEvent_(request.eventId);
+  var oldDates = found.event.dates;
+
+  writeCell_(found.sheet, found.rowNumber, 2, title);
+  writeCell_(found.sheet, found.rowNumber, 3, JSON.stringify(dates));
+
+  var sheet = sheet_(SHEETS.responses);
+  var rows = readRows_(sheet);
+  for (var i = 0; i < rows.length; i++) {
+    if (rows[i][0] !== found.event.id) continue;
+    var oldAnswers = JSON.parse(rows[i][3]);
+    var answers = dates.map(function (date) {
+      var index = oldDates.indexOf(date);
+      return index === -1 ? '' : oldAnswers[index] || '';
+    });
+    writeCell_(sheet, i + 2, 4, JSON.stringify(answers));
+  }
+  return {};
+}
+
+/** 会と、その会の回答をすべて消す。 */
+function deleteEvent_(request) {
+  var found = findEvent_(request.eventId);
+  var sheet = sheet_(SHEETS.responses);
+  var rows = readRows_(sheet);
+  // 下の行から消す。上から消すと、残りの行の番号がずれるため。
+  for (var i = rows.length - 1; i >= 0; i--) {
+    if (rows[i][0] === found.event.id) sheet.deleteRow(i + 2);
+  }
+  found.sheet.deleteRow(found.rowNumber);
+  return {};
+}
+
 function deleteResponse_(request) {
   var eventId = requireId_(request.eventId);
   var responseId = requireId_(request.responseId);
@@ -217,6 +267,11 @@ function getEvent_(request) {
 function submitResponse_(request) {
   var event = findEvent_(request.eventId).event;
   if (event.closed) fail_('closed');
+  // 投票の画面を開いている間に、幹事が候補日を変えた場合。古い候補日のまま回答を保存しない。
+  // 前の版の画面は dates を送らないので、そのときは数の確認だけにする。
+  if (request.dates !== undefined && JSON.stringify(request.dates) !== JSON.stringify(event.dates)) {
+    fail_('dates_changed');
+  }
   var responseId = requireId_(request.responseId);
   var editToken = requireId_(request.editToken);
   var name = requireText_(request.name, LIMITS.name);
@@ -273,6 +328,19 @@ function requireText_(value, maxLength) {
   // 書き出した CSV を表計算ソフトで開いたとき、数式にならないようにする。
   if (/^[=+\-@]/.test(text) || /[\u0000-\u001f\u007f]/.test(text)) fail_('invalid_text');
   return text;
+}
+
+/** 候補日の一覧。同じ文字の候補日が 2 つあると、回答を対応させられないので拒否する。 */
+function requireDates_(value) {
+  if (!Array.isArray(value) || value.length < 1 || value.length > LIMITS.dates) fail_('invalid_request');
+  var dates = value.map(function (d) {
+    return requireText_(d, LIMITS.dateLabel);
+  });
+  var duplicated = dates.some(function (d, i) {
+    return dates.indexOf(d) !== i;
+  });
+  if (duplicated) fail_('invalid_request');
+  return dates;
 }
 
 /** 保存する値を返す。未定は ''。 */

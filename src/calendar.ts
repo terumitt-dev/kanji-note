@@ -39,3 +39,20 @@ export function toggleDate(picked: Picked[], date: string): Picked[] {
 export function candidateLabels(picked: Picked[], commonTime: string): string[] {
   return picked.map((p) => dateLabel(p.date, p.time ?? commonTime))
 }
+
+/** 候補日は最大 20 件。Apps Script の LIMITS.dates とそろえる。 */
+export const MAX_DATES = 20
+
+/** 変えたあとの候補日。残す日を前に、足す日を後ろに並べる。同じ候補日が 2 つあれば、エラーの文を返す。 */
+export function editedDates(
+  dates: string[],
+  kept: boolean[],
+  added: string[],
+): { dates: string[]; error: string } {
+  const next = [...dates.filter((_, i) => kept[i]), ...added]
+  const duplicated = next.find((d, i) => next.indexOf(d) !== i)
+  if (duplicated) return { dates: next, error: `「${duplicated}」は、すでに候補にあります。` }
+  if (next.length === 0) return { dates: next, error: '候補日を 1 つ以上残すか、足してください。' }
+  if (next.length > MAX_DATES) return { dates: next, error: `候補日は ${MAX_DATES} 件までです。` }
+  return { dates: next, error: '' }
+}

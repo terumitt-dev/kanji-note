@@ -2,6 +2,7 @@
 // 手元の開発サーバーとテストで使う。本物の Google の挙動を保証するものではない。
 import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import vm from 'node:vm'
 
 // 本物のシートと同じく、先頭の ' は文字列の目印として取り除く。
@@ -69,7 +70,7 @@ export function createFakeGas({ ownerKey } = {}) {
       }),
     },
   })
-  vm.runInContext(readFileSync(new URL('../gas/Code.js', import.meta.url), 'utf8'), context)
+  vm.runInContext(readFileSync(fileURLToPath(import.meta.resolve('../gas/Code.js')), 'utf8'), context)
 
   return {
     sheets,

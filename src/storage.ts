@@ -35,9 +35,28 @@ export type EditKey = { responseId: string; editToken: string }
 export const loadOwner = () => read<Owner | null>('owner', null)
 export const saveOwner = (owner: Owner | null) => write('owner', owner)
 
+/**
+ * 会の一覧の控え。本当の一覧はスプレッドシートにあり、どの端末でも同じものを出す。
+ * 控えは、通信できないときや Apps Script が古いときの表示と、集金の画面の会の名前に使う。
+ */
 export const loadEvents = () => read<SavedEvent[]>('events', [])
 export const addEvent = (event: SavedEvent) =>
   write('events', [event, ...loadEvents().filter((e) => e.eventId !== event.eventId)])
+
+/** スプレッドシートから読んだ一覧で、その接続先の控えを置き換える。 */
+export const replaceEvents = (gasId: string, events: SavedEvent[]) =>
+  write('events', [...events, ...loadEvents().filter((e) => e.gasId !== gasId)])
+
+/** 控えにある会の名前を直す。控えにない会は足す。 */
+export function rememberEvent(event: SavedEvent) {
+  const events = loadEvents()
+  return events.some((e) => e.gasId === event.gasId && e.eventId === event.eventId)
+    ? write('events', events.map((e) => (e.gasId === event.gasId && e.eventId === event.eventId ? event : e)))
+    : addEvent(event)
+}
+
+export const forgetEvent = (gasId: string, eventId: string) =>
+  write('events', loadEvents().filter((e) => !(e.gasId === gasId && e.eventId === eventId)))
 
 export const loadEditKey = (gasId: string, eventId: string) =>
   read<EditKey | null>(`edit:${gasId}:${eventId}`, null)
