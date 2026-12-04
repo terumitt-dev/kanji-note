@@ -4,6 +4,7 @@ import { render } from 'hono/jsx/dom'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { createFakeGas } from '../mock/fakeGas.js'
 import { App } from '../src/App.tsx'
+import { decodeModules, modulesFromSvg } from './qrDecode.ts'
 
 // 画面を jsdom で動かし、偽の GAS (gas/Code.js そのもの) とつなぐ。
 // 「PC で作った会を、別の端末 (保存データが空のブラウザ) で見て、変えて、消せる」ことを確かめる。
@@ -119,4 +120,73 @@ test('一覧の処理がない古い Apps Script では、この端末の控え�
   render(<App />, container)
   await waitFor(() => container.textContent!.includes('控えの会'))
   expect(container.textContent).toContain('Apps Script が古いため')
+})
+
+/** PC で QR コードを出して、画面に描かれた QR コードを読み取った URL を返す。 */
+async function showQrOnPc(): Promise<string> {
+  location.hash = '#/'
+  render(<App />, container)
+  await waitFor(() => !!buttonByText('QR コードを出す'))
+  buttonByText('QR コードを出す').click()
+  await waitFor(() => !!container.querySelector('svg[role="img"]'))
+  const url = decodeModules(modulesFromSvg(container.querySelector('svg[role="img"]') as SVGSVGElement))
+  expect(url).not.toBeNull()
+  render(<p />, container)
+  return url!
+}
+
+test('PC で出した QR コードをスマホで読むと、URL と鍵を入れずにつながり、アドレスから合言葉が消える', async () => {
+  const url = await showQrOnPc()
+  // QR コードには、鍵そのものは入れない。
+  expect(url).not.toContain(KEY)
+
+  // スマホ (何も保存していないブラウザ) で開く。
+  localStorage.clear()
+  location.hash = new URL(url).hash
+  render(<App />, container)
+  expect(location.hash).toBe('#/')
+  await waitFor(() => !!buttonByText('この端末をつなぐ'))
+  buttonByText('この端末をつなぐ').click()
+  await waitFor(() => container.textContent!.includes('この端末をつなぎました'))
+  expect(JSON.parse(localStorage.getItem('kanji-note:owner')!)).toEqual({ gasId: 'mock', ownerKey: KEY })
+  // つないだあとは、PC で作った会が見える。
+  await waitFor(() => container.textContent!.includes('忘年会'))
+  expect(location.hash).toBe('#/')
+
+  // 同じ QR コードは、2 回目は使えない。
+  render(<p />, container)
+  localStorage.clear()
+  location.hash = new URL(url).hash
+  render(<App />, container)
+  await waitFor(() => !!buttonByText('この端末をつなぐ'))
+  buttonByText('この端末をつなぐ').click()
+  await waitFor(() => container.textContent!.includes('この QR コードは使えません'))
+  expect(localStorage.getItem('kanji-note:owner')).toBeNull()
+})
+
+test('別の窓口につながっている端末は、QR コードで上書きしない', async () => {
+  const url = await showQrOnPc()
+  const other = { gasId: 'AKfycb' + 'y'.repeat(40), ownerKey: 'b'.repeat(64) }
+  localStorage.setItem('kanji-note:owner', JSON.stringify(other))
+  location.hash = new URL(url).hash
+  render(<App />, container)
+  await waitFor(() => container.textContent!.includes('別のスプレッドシートにつながっています'))
+  expect(buttonByText('この端末をつなぐ')).toBeUndefined()
+  buttonByText('やめる').click()
+  await waitFor(() => !!buttonByText('この端末の幹事設定を消す'))
+  expect(JSON.parse(localStorage.getItem('kanji-note:owner')!)).toEqual(other)
+  // 押さずにやめたので、合言葉はまだ使える。
+  const code = new URLSearchParams(new URL(url).hash.split('?')[1]).get('c')
+  expect(call('redeemConnectCode', { code }).data.ownerKey).toBe(KEY)
+})
+
+test('QR コードの読み取り中にアプリが開いていても (アドレスだけ変わっても) つなぐ画面になる', async () => {
+  const url = await showQrOnPc()
+  localStorage.clear()
+  location.hash = '#/'
+  render(<App />, container)
+  await waitFor(() => !!buttonByText('接続する'))
+  location.hash = new URL(url).hash
+  await waitFor(() => !!buttonByText('この端末をつなぐ'))
+  expect(location.hash).toBe('#/')
 })

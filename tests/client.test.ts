@@ -3,7 +3,9 @@ import { candidateLabels, editedDates, monthCells, shiftMonth, TIME_OPTIONS, tog
 import { dateLabel } from '../src/dates.ts'
 import { gasUrl, parseGasInput } from '../src/gasUrl.ts'
 import { errorMessage } from '../src/api.ts'
-import { eventHash, isParticipantPage, parseRoute } from '../src/route.ts'
+import { connectHash, eventHash, isParticipantPage, parseConnectLink, parseRoute } from '../src/route.ts'
+import { qrModules } from '../src/components/QrCode.tsx'
+import { decodeModules } from './qrDecode.ts'
 
 const ID = 'AKfycb' + 'x'.repeat(40)
 
@@ -104,4 +106,32 @@ test('会の変更と削除が古い Apps Script で拒否されたら、更新�
   expect(errorMessage('updateEvent', 'invalid_request')).toContain('コードを更新するとき')
   expect(errorMessage('deleteEvent', 'invalid_request')).toContain('コードを更新するとき')
   expect(errorMessage('submitResponse', 'dates_changed')).toContain('候補日が変わりました')
+})
+
+const CODE = 'c'.repeat(64)
+
+test('つなぐための URL の組み立てと読み取りが一致し、形の違うものは受け付けない', () => {
+  expect(parseConnectLink(connectHash(ID, CODE))).toEqual({ gasId: ID, code: CODE })
+  for (const bad of [
+    eventHash('admin', ID, 'abc'),
+    `#/connect?g=${ID}`,
+    `#/connect?c=${CODE}`,
+    `#/connect?g=${ID}&c=${'c'.repeat(63)}`,
+    `#/connect?g=${ID}&c=${'C'.repeat(64)}`,
+  ]) {
+    expect(parseConnectLink(bad)).toBeNull()
+  }
+  // つなぐための URL は、どの画面にもならない (最初の画面になる)。
+  expect(parseRoute(connectHash(ID, CODE))).toEqual({ page: 'home' })
+})
+
+test('QR コードは、読み取ると元の URL に戻る', () => {
+  const url = `https://kanji-note.example.com/${connectHash(ID, CODE)}`
+  expect(decodeModules(qrModules(url).data)).toBe(url)
+})
+
+test('合言葉の誤りと古い Apps Script は、出し直しや更新を案内する', () => {
+  expect(errorMessage('redeemConnectCode', 'invalid_code')).toContain('出し直して')
+  expect(errorMessage('createConnectCode', 'invalid_request')).toContain('Apps Script が古い')
+  expect(errorMessage('redeemConnectCode', 'invalid_request')).toContain('Apps Script が古い')
 })

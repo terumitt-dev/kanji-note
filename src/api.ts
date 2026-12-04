@@ -57,6 +57,10 @@ type Actions = {
     object,
   ]
   deleteEvent: [{ ownerKey: string; eventId: string }, object]
+  /** 別の端末につなぐための、使い捨ての合言葉を作る (10 分・1 回だけ使える)。 */
+  createConnectCode: [{ ownerKey: string }, { code: string; expiresAt: number }]
+  /** 合言葉と引き換えに、幹事の鍵を受け取る。 */
+  redeemConnectCode: [{ code: string }, { ownerKey: string }]
   setClosed: [{ ownerKey: string; eventId: string; closed: boolean }, object]
   setBudget: [{ ownerKey: string; eventId: string; budget: number | null }, object]
   deleteResponse: [{ ownerKey: string; eventId: string; responseId: string }, object]
@@ -83,6 +87,12 @@ const ACTION_MESSAGES: Partial<Record<keyof Actions, Record<string, string>>> = 
     dates_changed: '別の端末で候補日が変わっています。「やめる」を押して「最新の状態にする」を押してから、やり直してください。',
   },
   deleteEvent: { invalid_request: OLD_GAS },
+  createConnectCode: { invalid_request: OLD_GAS },
+  redeemConnectCode: {
+    invalid_request: OLD_GAS,
+    invalid_code:
+      'この QR コードは使えません。使えるのは、出してから 10 分の間に 1 回だけです。PC の幹事ノートで QR コードを出し直してください。',
+  },
   submitResponse: {
     forbidden: 'この回答は、このブラウザからは直せません。会を作った人に、古い回答の削除を頼んでください。',
     dates_changed: '候補日が変わりました。「最新の状態にする」を押して、選び直してから送ってください。',

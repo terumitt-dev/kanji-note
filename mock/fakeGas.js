@@ -51,6 +51,7 @@ export function createFakeGas({ ownerKey } = {}) {
       getScriptProperties: () => ({
         getProperty: (k) => properties.get(k) ?? null,
         setProperty: (k, v) => void properties.set(k, v),
+        deleteProperty: (k) => void properties.delete(k),
       }),
     },
     LockService: {
@@ -80,10 +81,17 @@ export function createFakeGas({ ownerKey } = {}) {
     },
   })
   vm.runInContext(readFileSync(fileURLToPath(import.meta.resolve('../gas/Code.js')), 'utf8'), context)
+  // 期限を確かめるテストのため、Code.js から見た時計だけを進められるようにする。
+  vm.runInContext('var __offset = 0; var __now = Date.now; Date.now = function () { return __now() + __offset; };', context)
 
   return {
     sheets,
+    properties,
     lockedActions,
+    /** Code.js から見た時計を進める (ミリ秒)。 */
+    advanceTime: (ms) => {
+      context.__offset += ms
+    },
     /** 本文の文字列を渡し、応答の JSON 文字列を受け取る。 */
     post: (contents) => {
       try {
