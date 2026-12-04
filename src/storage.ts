@@ -36,6 +36,14 @@ export const loadOwner = () => read<Owner | null>('owner', null)
 export const saveOwner = (owner: Owner | null) => write('owner', owner)
 
 /**
+ * 保存した設定を、ブラウザの空き容量が少ないときにも消さないよう頼む。
+ * 認めるかどうかはブラウザが決める (ホーム画面に追加したアプリなら認めやすい、など)。断られても困らないので、結果は見ない。
+ */
+export function askToKeepData() {
+  navigator.storage?.persist?.().catch(() => {})
+}
+
+/**
  * 会の一覧の控え。本当の一覧はスプレッドシートにあり、どの端末でも同じものを出す。
  * 控えは、通信できないときや Apps Script が古いときの表示と、集金の画面の会の名前に使う。
  */

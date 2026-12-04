@@ -14,7 +14,7 @@ function EventPage({ page, gasId, eventId }: Extract<Route, { eventId: string }>
 }
 
 export function App() {
-  const route = useRoute()
+  const { route, link } = useRoute()
   const participant = isParticipantPage(route.page)
   useEffect(() => {
     // 投票ページは会の名前を、説明ページは自分で題名を付ける。
@@ -29,7 +29,8 @@ export function App() {
       */}
       <div className="space-y-4">
         {route.page === 'home' ? (
-          <Home />
+          // QR コードから開くたびに作り直し、前のつなぐ画面が残らないようにする。
+          <Home key={link?.code ?? ''} link={link} />
         ) : route.page === 'about' ? (
           <About />
         ) : (
