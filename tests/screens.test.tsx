@@ -190,3 +190,31 @@ test('QR コードの読み取り中にアプリが開いていても (アドレ
   await waitFor(() => !!buttonByText('この端末をつなぐ'))
   expect(location.hash).toBe('#/')
 })
+
+test('QR コードの残り時間が出て、10 分たつと新しい QR コードに変わる', async () => {
+  const realNow = Date.now.bind(Date)
+  let shift = 0
+  vi.spyOn(Date, 'now').mockImplementation(() => realNow() + shift)
+  try {
+    location.hash = '#/'
+    render(<App />, container)
+    await waitFor(() => !!buttonByText('QR コードを出す'))
+    buttonByText('QR コードを出す').click()
+    await waitFor(() => !!container.querySelector('svg[role="img"]'))
+    const read = () => decodeModules(modulesFromSvg(container.querySelector('svg[role="img"]') as SVGSVGElement))
+    const first = read()
+    expect(container.querySelector('[role="timer"]')!.textContent).toMatch(/あと (10:00|9:5\d)/)
+
+    shift = 4 * 60 * 1000
+    for (let i = 0; i < 100 && !/あと [5-6]:/.test(container.querySelector('[role="timer"]')?.textContent ?? ''); i++) await tick()
+    expect(container.querySelector('[role="timer"]')!.textContent).toMatch(/あと [5-6]:\d\d/)
+    expect(read()).toBe(first)
+
+    shift = 10 * 60 * 1000 + 1000
+    for (let i = 0; i < 150 && read() === first; i++) await tick()
+    expect(read()).not.toBe(first)
+    expect(container.querySelector('[role="timer"]')!.textContent).toMatch(/あと (10:00|9:5\d)/)
+  } finally {
+    vi.restoreAllMocks()
+  }
+})

@@ -205,25 +205,63 @@ const CONNECT_CODE_MINUTES = 10
  */
 function ConnectOtherDevice({ owner }: { owner: Owner }) {
   const [url, setUrl] = useState('')
+  const [deadline, setDeadline] = useState(0)
+  const [now, setNow] = useState(0)
   const [note, setNote] = useState('')
   const { busy, error, run } = useAsyncAction()
+  // 出している間だけ true。閉じたあとに、通信の返事で QR コードが出てしまわないようにする。
+  const open = useRef(false)
+  const refreshing = useRef(false)
+
+  const issue = async () => {
+    // 数え始めは通信の前にして、Apps Script の期限より後にならないようにする。
+    const startedAt = Date.now()
+    const { code } = await callGas(owner.gasId, 'createConnectCode', { ownerKey: owner.ownerKey })
+    if (!open.current) return
+    setDeadline(startedAt + CONNECT_CODE_MINUTES * 60 * 1000)
+    setNow(Date.now())
+    setUrl(`${location.origin}${location.pathname}${connectHash(owner.gasId, code)}`)
+  }
 
   const show = () =>
     run(async () => {
       setNote('')
-      const { code } = await callGas(owner.gasId, 'createConnectCode', { ownerKey: owner.ownerKey })
-      setUrl(`${location.origin}${location.pathname}${connectHash(owner.gasId, code)}`)
+      open.current = true
+      try {
+        await issue()
+      } catch (e) {
+        open.current = false
+        throw e
+      }
     })
 
-  // 使えなくなった QR コードは、出したままにしない。
+  const close = () => {
+    open.current = false
+    setUrl('')
+  }
+
+  // 1 秒ごとに残り時間を更新し、期限が来たら新しい QR コードに変える。
   useEffect(() => {
     if (!url) return
-    const timer = setTimeout(() => {
-      setUrl('')
-      setNote('QR コードの期限が切れたので閉じました。使うときは、もう一度出してください。')
-    }, CONNECT_CODE_MINUTES * 60 * 1000)
-    return () => clearTimeout(timer)
-  }, [url])
+    const timer = setInterval(async () => {
+      const t = Date.now()
+      setNow(t)
+      if (t < deadline || refreshing.current) return
+      refreshing.current = true
+      try {
+        await issue()
+      } catch {
+        close()
+        setNote('QR コードを新しくできませんでした。使うときは、もう一度出してください。')
+      } finally {
+        refreshing.current = false
+      }
+    }, 1000)
+    return () => clearInterval(timer)
+  }, [url, deadline])
+
+  const left = Math.max(0, Math.ceil((deadline - now) / 1000))
+  const remaining = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`
 
   return (
     <Card title="別の端末につなぐ">
@@ -234,10 +272,13 @@ function ConnectOtherDevice({ owner }: { owner: Owner }) {
               つなぎたいスマホのカメラで読み取ってください。開いた画面で「この端末をつなぐ」を押すと、そのスマホでも幹事の操作ができます。
             </p>
             <QrCode text={url} label="別の端末につなぐための QR コード" />
-            <p className="text-sm">
-              使えるのは、出してから {CONNECT_CODE_MINUTES} 分の間に 1 回だけです。読み取られると幹事の操作ができてしまうので、人に見せたり、写真を撮って送ったりしないでください。
+            <p className="text-sm" role="timer">
+              この QR コードが使えるのは、あと {remaining} です。{CONNECT_CODE_MINUTES} 分たつと、新しい QR コードに変わります。1 回読み取ると、その QR コードは使えなくなります。
             </p>
-            <Button variant="sub" onClick={() => setUrl('')}>
+            <p className="text-sm">
+              読み取られると幹事の操作ができてしまうので、人に見せたり、写真を撮って送ったりしないでください。
+            </p>
+            <Button variant="sub" onClick={close}>
               閉じる
             </Button>
           </>
