@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 /** @jsxImportSource hono/jsx/dom */
-import { render } from 'hono/jsx/dom'
+import { createRoot } from 'hono/jsx/dom/client'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { createFakeGas } from '../mock/fakeGas.js'
 import { App } from '../src/App.tsx'
+import { decodeModules, modulesFromSvg } from './qrDecode.ts'
 
 // 画面を jsdom で動かし、偽の GAS (gas/Code.js そのもの) とつなぐ。
 // 「PC で作った会を、別の端末 (保存データが空のブラウザ) で見て、変えて、消せる」ことを確かめる。
@@ -18,6 +19,20 @@ const call = (action: string, params: object) => JSON.parse(gas.post(JSON.string
 const tick = () => new Promise((resolve) => setTimeout(resolve, 30))
 const container = document.createElement('div')
 document.body.append(container)
+
+// hono の render() は、前に出した画面を片付けない (useEffect の後始末が走らず、タイマーが残る)。
+// 前のテストの画面が動き続けないように、createRoot で出して、毎回 unmount する。
+type Root = ReturnType<typeof createRoot>
+let root: Root | null = null
+function mount(node: Parameters<Root['render']>[0]) {
+  root?.unmount()
+  root = createRoot(container)
+  root.render(node)
+}
+function unmount() {
+  root?.unmount()
+  root = null
+}
 
 async function waitFor(check: () => boolean) {
   for (let i = 0; i < 50; i++) {
@@ -46,8 +61,9 @@ beforeEach(() => {
   asAnotherDevice()
 })
 
-afterEach(() => {
-  render(<p />, container)
+afterEach(async () => {
+  unmount()
+  await tick()
   container.replaceChildren()
   vi.unstubAllGlobals()
   location.hash = ''
@@ -55,14 +71,14 @@ afterEach(() => {
 
 test('ほかの端末で作った会が、一覧に出る', async () => {
   location.hash = '#/'
-  render(<App />, container)
+  mount(<App />)
   await waitFor(() => container.textContent!.includes('忘年会'))
   expect(container.querySelector('a[href*="/admin"]')?.textContent).toBe('忘年会')
 })
 
 test('ほかの端末で作った会の名前と候補日を変えられ、残した日の回答は残る', async () => {
   location.hash = `#/admin?g=mock&e=${EVENT}`
-  render(<App />, container)
+  mount(<App />)
   await waitFor(() => !!buttonByText('会の名前と候補日を変える'))
   buttonByText('会の名前と候補日を変える').click()
   await tick()
@@ -104,7 +120,7 @@ test('ほかの端末で作った会の名前と候補日を変えられ、残�
 
 test('ほかの端末で作った会を削除でき、一覧からも消える', async () => {
   location.hash = `#/admin?g=mock&e=${EVENT}`
-  render(<App />, container)
+  mount(<App />)
   await waitFor(() => !!buttonByText('この会を削除する'))
   buttonByText('この会を削除する').click()
   await waitFor(() => container.textContent!.includes('まだ会はありません'))
@@ -116,7 +132,213 @@ test('一覧の処理がない古い Apps Script では、この端末の控え�
   localStorage.setItem('kanji-note:events', JSON.stringify([{ gasId: 'mock', eventId: EVENT, title: '控えの会' }]))
   vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ ok: false, error: 'invalid_request' })))
   location.hash = '#/'
-  render(<App />, container)
+  mount(<App />)
   await waitFor(() => container.textContent!.includes('控えの会'))
   expect(container.textContent).toContain('Apps Script が古いため')
 })
+
+/** PC で QR コードを出して、画面に描かれた QR コードを読み取った URL を返す。 */
+async function showQrOnPc(): Promise<string> {
+  location.hash = '#/'
+  mount(<App />)
+  await waitFor(() => !!buttonByText('QR コードを出す'))
+  buttonByText('QR コードを出す').click()
+  await waitFor(() => !!container.querySelector('svg[role="img"]'))
+  const url = decodeModules(modulesFromSvg(container.querySelector('svg[role="img"]') as SVGSVGElement))
+  expect(url).not.toBeNull()
+  unmount()
+  await tick()
+  return url!
+}
+
+test('PC で出した QR コードをスマホで読むと、URL と鍵を入れずにつながり、アドレスから合言葉が消える', async () => {
+  const url = await showQrOnPc()
+  // QR コードには、鍵そのものは入れない。
+  expect(url).not.toContain(KEY)
+
+  // スマホ (何も保存していないブラウザ) で開く。
+  localStorage.clear()
+  location.hash = new URL(url).hash
+  mount(<App />)
+  expect(location.hash).toBe('#/')
+  await waitFor(() => !!buttonByText('この端末をつなぐ'))
+  buttonByText('この端末をつなぐ').click()
+  await waitFor(() => container.textContent!.includes('この端末をつなぎました'))
+  expect(JSON.parse(localStorage.getItem('kanji-note:owner')!)).toEqual({ gasId: 'mock', ownerKey: KEY })
+  // つないだあとは、PC で作った会が見える。
+  await waitFor(() => container.textContent!.includes('忘年会'))
+  expect(location.hash).toBe('#/')
+
+  // 同じ QR コードは、2 回目は使えない。
+  unmount()
+  localStorage.clear()
+  location.hash = new URL(url).hash
+  mount(<App />)
+  await waitFor(() => !!buttonByText('この端末をつなぐ'))
+  buttonByText('この端末をつなぐ').click()
+  await waitFor(() => container.textContent!.includes('この QR コードは使えません'))
+  expect(localStorage.getItem('kanji-note:owner')).toBeNull()
+})
+
+test('別の窓口につながっている端末は、QR コードで上書きしない', async () => {
+  const url = await showQrOnPc()
+  const other = { gasId: 'AKfycb' + 'y'.repeat(40), ownerKey: 'b'.repeat(64) }
+  localStorage.setItem('kanji-note:owner', JSON.stringify(other))
+  location.hash = new URL(url).hash
+  mount(<App />)
+  await waitFor(() => container.textContent!.includes('別のスプレッドシートにつながっています'))
+  expect(buttonByText('この端末をつなぐ')).toBeUndefined()
+  buttonByText('やめる').click()
+  await waitFor(() => !!buttonByText('この端末の幹事設定を消す'))
+  expect(JSON.parse(localStorage.getItem('kanji-note:owner')!)).toEqual(other)
+  // 押さずにやめたので、合言葉はまだ使える。
+  const code = new URLSearchParams(new URL(url).hash.split('?')[1]).get('c')
+  expect(call('redeemConnectCode', { code }).data.ownerKey).toBe(KEY)
+})
+
+test('QR コードの読み取り中にアプリが開いていても (アドレスだけ変わっても) つなぐ画面になる', async () => {
+  const url = await showQrOnPc()
+  localStorage.clear()
+  location.hash = '#/'
+  mount(<App />)
+  await waitFor(() => !!buttonByText('接続する'))
+  // 開いた画面が、アドレスの変化を待ち受けはじめてから読み取る。
+  await tick()
+  location.hash = new URL(url).hash
+  await waitFor(() => !!buttonByText('この端末をつなぐ'))
+  expect(location.hash).toBe('#/')
+})
+
+test('QR コードの残り時間が出て、10 分たつと新しい QR コードに変わる', async () => {
+  const realNow = Date.now.bind(Date)
+  let shift = 0
+  vi.spyOn(Date, 'now').mockImplementation(() => realNow() + shift)
+  try {
+    location.hash = '#/'
+    mount(<App />)
+    await waitFor(() => !!buttonByText('QR コードを出す'))
+    buttonByText('QR コードを出す').click()
+    await waitFor(() => !!container.querySelector('svg[role="img"]'))
+    const read = () => decodeModules(modulesFromSvg(container.querySelector('svg[role="img"]') as SVGSVGElement))
+    const first = read()
+    expect(container.querySelector('[role="timer"]')!.textContent).toMatch(/あと (10:00|9:5\d)/)
+
+    shift = 4 * 60 * 1000
+    for (let i = 0; i < 100 && !/あと [5-6]:/.test(container.querySelector('[role="timer"]')?.textContent ?? ''); i++) await tick()
+    expect(container.querySelector('[role="timer"]')!.textContent).toMatch(/あと [5-6]:\d\d/)
+    expect(read()).toBe(first)
+
+    shift = 10 * 60 * 1000 + 1000
+    for (let i = 0; i < 150 && read() === first; i++) await tick()
+    expect(read()).not.toBe(first)
+    expect(container.querySelector('[role="timer"]')!.textContent).toMatch(/あと (10:00|9:5\d)/)
+  } finally {
+    vi.restoreAllMocks()
+  }
+})
+
+test.each([
+  ['失敗', false],
+  ['成功', true],
+])('自動更新の通信中に閉じて出し直すと、古い通信が%sしても、新しい QR コードが残る', async (_name, succeeds) => {
+  const realNow = Date.now.bind(Date)
+  let shift = 0
+  vi.spyOn(Date, 'now').mockImplementation(() => realNow() + shift)
+  // 次の合言葉の通信だけを止めておき、あとで成功か失敗にする。
+  let holdNext = false
+  let release: (() => void) | null = null
+  vi.stubGlobal('fetch', async (_url: string, init: { body: string }) => {
+    if (holdNext && JSON.parse(init.body).action === 'createConnectCode') {
+      holdNext = false
+      const body = gas.post(init.body)
+      return new Promise<Response>((resolve, reject) => {
+        release = () => (succeeds ? resolve(new Response(body)) : reject(new TypeError('network')))
+      })
+    }
+    return new Response(gas.post(init.body))
+  })
+  try {
+    location.hash = '#/'
+    mount(<App />)
+    await waitFor(() => !!buttonByText('QR コードを出す'))
+    buttonByText('QR コードを出す').click()
+    await waitFor(() => !!container.querySelector('svg[role="img"]'))
+    const read = () => decodeModules(modulesFromSvg(container.querySelector('svg[role="img"]') as SVGSVGElement))
+    const first = read()
+
+    // 10 分たって自動更新が始まり、その通信が止まっている間に、閉じて出し直す。
+    holdNext = true
+    shift = 10 * 60 * 1000 + 1000
+    for (let i = 0; i < 150 && !release; i++) await tick()
+    expect(release).not.toBeNull()
+    buttonByText('閉じる').click()
+    await waitFor(() => !!buttonByText('QR コードを出す'))
+    buttonByText('QR コードを出す').click()
+    await waitFor(() => !!container.querySelector('svg[role="img"]'))
+    const second = read()
+    expect(second).not.toBe(first)
+
+    release!()
+    for (let i = 0; i < 5; i++) await tick()
+    expect(container.querySelector('svg[role="img"]')).not.toBeNull()
+    expect(read()).toBe(second)
+    expect(container.textContent).not.toContain('QR コードを新しくできませんでした')
+  } finally {
+    vi.restoreAllMocks()
+  }
+})
+
+test('QR コードを閉じたあとは、10 分たっても合言葉を作りに行かない。出している間も 10 分に 1 回だけ', async () => {
+  const realNow = Date.now.bind(Date)
+  let shift = 0
+  vi.spyOn(Date, 'now').mockImplementation(() => realNow() + shift)
+  let issued = 0
+  vi.stubGlobal('fetch', async (_url: string, init: { body: string }) => {
+    if (JSON.parse(init.body).action === 'createConnectCode') issued++
+    return new Response(gas.post(init.body))
+  })
+  const waitSeconds = async (seconds: number) => {
+    for (let i = 0; i < (seconds * 1000) / 30; i++) await tick()
+  }
+  try {
+    location.hash = '#/'
+    mount(<App />)
+    await waitFor(() => !!buttonByText('QR コードを出す'))
+    buttonByText('QR コードを出す').click()
+    await waitFor(() => !!container.querySelector('svg[role="img"]'))
+    expect(issued).toBe(1)
+
+    // 10 分たつと 1 回だけ新しくし、そのあとは次の 10 分まで作らない。
+    shift = 10 * 60 * 1000 + 1000
+    for (let i = 0; i < 150 && issued < 2; i++) await tick()
+    await waitSeconds(3)
+    expect(issued).toBe(2)
+
+    // 閉じたら、さらに 10 分たっても作らない。
+    buttonByText('閉じる').click()
+    await waitFor(() => !!buttonByText('QR コードを出す'))
+    shift = 25 * 60 * 1000
+    await waitSeconds(3)
+    expect(issued).toBe(2)
+  } finally {
+    vi.restoreAllMocks()
+  }
+}, 15_000)
+
+test('スマホが QR コードを読み取ってつながると、PC の QR コードが閉じて、つながったと出る', async () => {
+  location.hash = '#/'
+  mount(<App />)
+  await waitFor(() => !!buttonByText('QR コードを出す'))
+  buttonByText('QR コードを出す').click()
+  await waitFor(() => !!container.querySelector('svg[role="img"]'))
+  const url = decodeModules(modulesFromSvg(container.querySelector('svg[role="img"]') as SVGSVGElement))!
+  const code = new URLSearchParams(new URL(url).hash.split('?')[1]).get('c')
+  // 読み取る前は、閉じない。
+  for (let i = 0; i < 120; i++) await tick()
+  expect(container.querySelector('svg[role="img"]')).not.toBeNull()
+  expect(container.textContent).toContain('※ この画面を開いたままにすると')
+  expect(call('redeemConnectCode', { code }).ok).toBe(true)
+  for (let i = 0; i < 200 && container.querySelector('svg[role="img"]'); i++) await tick()
+  expect(container.querySelector('svg[role="img"]')).toBeNull()
+  expect(container.textContent).toContain('スマホがつながりました')
+}, 20_000)

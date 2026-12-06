@@ -4,17 +4,30 @@ import { callGas, type EventSummary, GasError } from '../api.ts'
 import { candidateLabels, MAX_DATES, type Picked } from '../calendar.ts'
 import { BudgetSelect } from '../components/BudgetSelect.tsx'
 import { DatePicker } from '../components/DatePicker.tsx'
+import { QrCode } from '../components/QrCode.tsx'
 import { SetupGuide } from '../components/SetupGuide.tsx'
 import { Button, Card, ErrorText } from '../components/ui.tsx'
-import { MOCK_ID, parseGasInput } from '../gasUrl.ts'
+import { gasUrl, MOCK_ID, parseGasInput } from '../gasUrl.ts'
 import { randomId } from '../ids.ts'
-import { eventHash } from '../route.ts'
-import { addEvent, loadEvents, loadOwner, type Owner, removeAllMoney, replaceEvents, saveOwner } from '../storage.ts'
+import { type ConnectLink, connectHash, eventHash } from '../route.ts'
+import {
+  addEvent,
+  askToKeepData,
+  loadEvents,
+  loadOwner,
+  type Owner,
+  removeAllMoney,
+  replaceEvents,
+  saveOwner,
+} from '../storage.ts'
 import { useAsyncAction } from '../useAsyncAction.ts'
 import { inputChecked, inputValue } from '../events.ts'
 
-export function Home() {
+/** link は、PC で出した QR コードから開いたときの、つなぐ内容。 */
+export function Home({ link = null }: { link?: ConnectLink | null }) {
   const [owner, setOwner] = useState(loadOwner)
+  const [pendingLink, setPendingLink] = useState(link)
+  const [notice, setNotice] = useState('')
 
   const disconnect = () => {
     const message =
@@ -26,6 +39,13 @@ export function Home() {
       return
     }
     setOwner(null)
+    setNotice('')
+  }
+
+  const connected = (next: Owner) => {
+    setOwner(next)
+    setPendingLink(null)
+    setNotice('この端末をつなぎました。この画面をブックマークしておくと、次からすぐ開けます。')
   }
 
   return (
@@ -33,10 +53,18 @@ export function Home() {
       <p className="text-sm">
         参加者の方は、幹事から届いた URL を開いてください。ここは幹事用の画面です。
       </p>
-      {owner ? (
+      {pendingLink ? (
+        <LinkConnect link={pendingLink} owner={owner} onConnected={connected} onCancel={() => setPendingLink(null)} />
+      ) : owner ? (
         <>
+          {notice && (
+            <p role="status" className="rounded-lg bg-green-100 p-2 text-sm">
+              {notice}
+            </p>
+          )}
           <CreateEvent owner={owner} />
           <EventList owner={owner} />
+          <ConnectOtherDevice owner={owner} />
           <Button variant="sub" onClick={disconnect}>
             この端末の幹事設定を消す
           </Button>
@@ -135,6 +163,7 @@ function Setup({ onDone }: { onDone: (owner: Owner) => void }) {
       const owner = { gasId, ownerKey: ownerKey.trim() }
       await callGas(gasId, 'verifyOwner', { ownerKey: owner.ownerKey })
       if (!saveOwner(owner)) throw new Error('この端末に保存できません。ブラウザの設定を確認してください。')
+      askToKeepData()
       onDone(owner)
     })
   }
@@ -162,6 +191,211 @@ function Setup({ onDone }: { onDone: (owner: Owner) => void }) {
           {busy ? '確認中…' : '接続する'}
         </Button>
       </form>
+    </Card>
+  )
+}
+
+/** 合言葉が使える時間。Apps Script の CONNECT_CODE_LIFETIME とそろえる。 */
+const CONNECT_CODE_MINUTES = 10
+/** 読み取られたかを調べる間隔 (秒)。 */
+const CONNECT_CHECK_SECONDS = 3
+
+/**
+ * 別の端末 (スマホなど) をつなぐための QR コードを出す。
+ * スマホのスプレッドシートのアプリでは「幹事の鍵を表示」のメニューが使えないため。
+ * QR コードには鍵そのものではなく、10 分・1 回だけ使える合言葉を入れる。
+ */
+function ConnectOtherDevice({ owner }: { owner: Owner }) {
+  const [url, setUrl] = useState('')
+  const [now, setNow] = useState(0)
+  const [note, setNote] = useState('')
+  const { busy, error, run } = useAsyncAction()
+  // 出すたび・閉じるたびに 1 増やす。前に出した QR コードの通信の返事 (成功も失敗も) を、今の表示に反映しないようにする。
+  const generation = useRef(0)
+  const refreshing = useRef(false)
+  const deadline = useRef(0)
+  // 今出している合言葉と、1 秒ごとの数え、読み取られたかを調べている最中か。
+  const shownCode = useRef('')
+  const seconds = useRef(0)
+  const checking = useRef(false)
+  // タイマーは useEffect では動かさず、出すときに始めて、閉じるときに止める。
+  // hono/jsx/dom (4.13.23) では、useEffect が後始末なしで 2 回動くことがあり、
+  // 残ったタイマーが、閉じたあとも Apps Script に合言葉を作りに行き続けていた。
+  const timer = useRef<ReturnType<typeof setInterval> | undefined>(undefined)
+  const stopTimer = () => {
+    clearInterval(timer.current)
+    timer.current = undefined
+  }
+
+  const issue = async (mine: number) => {
+    // 数え始めは通信の前にして、Apps Script の期限より後にならないようにする。
+    const startedAt = Date.now()
+    const { code } = await callGas(owner.gasId, 'createConnectCode', { ownerKey: owner.ownerKey })
+    if (mine !== generation.current) return
+    deadline.current = startedAt + CONNECT_CODE_MINUTES * 60 * 1000
+    shownCode.current = code
+    setNow(Date.now())
+    setUrl(`${location.origin}${location.pathname}${connectHash(owner.gasId, code)}`)
+    timer.current ??= setInterval(everySecond, 1000)
+  }
+
+  // 1 秒ごとに残り時間を更新し、期限が来たら新しい QR コードに変える。
+  const everySecond = async () => {
+    const t = Date.now()
+    setNow(t)
+    if (++seconds.current % CONNECT_CHECK_SECONDS === 0) void checkUsed()
+    if (t < deadline.current || refreshing.current) return
+    const mine = generation.current
+    refreshing.current = true
+    try {
+      await issue(mine)
+    } catch {
+      // 閉じたり出し直したりしたあとなら、今の QR コードには関係ない。
+      if (mine !== generation.current) return
+      close()
+      setNote('QR コードを新しくできませんでした。使うときは、もう一度出してください。')
+    } finally {
+      refreshing.current = false
+    }
+  }
+
+  // 読み取られて (使われて) いたら、QR コードを閉じる。調べられなくても、期限が来れば新しくなるので何もしない。
+  const checkUsed = async () => {
+    if (checking.current || refreshing.current) return
+    const mine = generation.current
+    checking.current = true
+    try {
+      const { status } = await callGas(owner.gasId, 'connectCodeStatus', {
+        ownerKey: owner.ownerKey,
+        code: shownCode.current,
+      })
+      if (status !== 'used' || mine !== generation.current) return
+      close()
+      setNote('スマホがつながりました。QR コードは閉じました。')
+    } catch {
+      // 何もしない。
+    } finally {
+      checking.current = false
+    }
+  }
+
+  const show = () =>
+    run(async () => {
+      setNote('')
+      await issue(++generation.current)
+    })
+
+  const close = () => {
+    generation.current++
+    stopTimer()
+    setUrl('')
+  }
+
+  // 画面を離れたら、タイマーを止め、通信中の返事も反映しない。
+  useEffect(
+    () => () => {
+      generation.current++
+      stopTimer()
+    },
+    [],
+  )
+
+  const left = Math.max(0, Math.ceil((deadline.current - now) / 1000))
+  const remaining = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`
+
+  return (
+    <Card title="別の端末につなぐ">
+      <div className="space-y-3">
+        {url ? (
+          <>
+            <p className="text-sm">
+              つなぎたいスマホのカメラで読み取ってください。開いた画面で「この端末をつなぐ」を押すと、そのスマホでも幹事の操作ができます。
+            </p>
+            <QrCode text={url} label="別の端末につなぐための QR コード" />
+            <p className="text-sm" role="timer">
+              この QR コードが使えるのは、あと {remaining} です。{CONNECT_CODE_MINUTES} 分たつと、新しい QR コードに変わります。1 回読み取ると、その QR コードは使えなくなります。
+            </p>
+            <p className="text-sm">
+              読み取られると幹事の操作ができてしまうので、人に見せたり、写真を撮って送ったりしないでください。
+            </p>
+            <p className="text-xs text-stone-500">
+              ※ この画面を開いたままにすると、10 分ごとに新しい QR コードに変わり続けます。つなぎ終わったら「閉じる」を押してください。
+            </p>
+            <Button variant="sub" onClick={close}>
+              閉じる
+            </Button>
+          </>
+        ) : (
+          <>
+            <p className="text-sm">
+              スマホなど、ほかの端末でも幹事の操作をするときに使います。URL と鍵を入れなくても、QR コードを読み取るだけでつながります。
+            </p>
+            {note && <p className="text-sm">{note}</p>}
+            <ErrorText message={error} />
+            <Button variant="sub" disabled={busy} onClick={show}>
+              {busy ? '準備中…' : 'QR コードを出す'}
+            </Button>
+          </>
+        )}
+        <p className="text-xs text-stone-500">QR コードは株式会社デンソーウェーブの登録商標です。</p>
+      </div>
+    </Card>
+  )
+}
+
+/** QR コードから開いたときの画面。押してからつなぐ (知らない人のリンクで、勝手に別の窓口につながらないように)。 */
+function LinkConnect({
+  link,
+  owner,
+  onConnected,
+  onCancel,
+}: {
+  link: ConnectLink
+  owner: Owner | null
+  onConnected: (owner: Owner) => void
+  onCancel: () => void
+}) {
+  const { busy, error, run } = useAsyncAction()
+  const valid = gasUrl(link.gasId, import.meta.env.DEV) !== null
+  // 別の窓口につながっている端末は、上書きしない (今の窓口の集金データが、どの会のものかわからなくなるため)。
+  const otherGas = owner !== null && owner.gasId !== link.gasId
+
+  const connect = () =>
+    run(async () => {
+      const { ownerKey } = await callGas(link.gasId, 'redeemConnectCode', { code: link.code })
+      const next = { gasId: link.gasId, ownerKey }
+      if (!saveOwner(next)) throw new Error('この端末に保存できません。ブラウザの設定を確認してください。')
+      askToKeepData()
+      onConnected(next)
+    })
+
+  return (
+    <Card title="この端末をつなぐ">
+      <div className="space-y-3">
+        {!valid ? (
+          <p role="alert" className="text-sm text-red-700">
+            QR コードの内容が正しくありません。PC の幹事ノートで QR コードを出し直してください。
+          </p>
+        ) : otherGas ? (
+          <p role="alert" className="text-sm text-red-700">
+            この端末は、別のスプレッドシートにつながっています。つなぎ直すときは、先に「この端末の幹事設定を消す」を押してから、もう一度 QR コードを読み取ってください。
+          </p>
+        ) : (
+          <>
+            <p className="text-sm">
+              自分の PC の幹事ノートで出した QR コードから開いたときだけ、つないでください。人から送られてきたリンクでは、つながないでください。
+            </p>
+            <p className="text-sm">鍵はこの端末に保存します。共用の端末ではつながないでください。</p>
+            <ErrorText message={error} />
+            <Button disabled={busy} onClick={connect}>
+              {busy ? '確認中…' : 'この端末をつなぐ'}
+            </Button>
+          </>
+        )}
+        <Button variant="sub" disabled={busy} onClick={onCancel}>
+          やめる
+        </Button>
+      </div>
     </Card>
   )
 }

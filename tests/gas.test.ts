@@ -37,6 +37,8 @@ describe('幹事の鍵', () => {
     'listEvents',
     'updateEvent',
     'deleteEvent',
+    'createConnectCode',
+    'connectCodeStatus',
   ]
 
   test.each(ownerActions)('%s は、鍵がないと拒否する', (action) => {
@@ -332,5 +334,99 @@ describe('会の一覧・変更・削除 (どの端末からでも同じ)', () =
   test('削除した会には投票できない', () => {
     call('deleteEvent', { ownerKey: KEY, eventId: EVENT })
     expect(vote(ALICE).error).toBe('not_found')
+  })
+})
+
+describe('別の端末につなぐ合言葉', () => {
+  const makeCode = () => call('createConnectCode', { ownerKey: KEY }).data.code as string
+  const redeem = (code: unknown) => call('redeemConnectCode', { code })
+
+  test('合言葉と引き換えに幹事の鍵がもらえ、同じ合言葉は 2 回使えない', () => {
+    const code = makeCode()
+    expect(code).toMatch(/^[0-9a-f]{64}$/)
+    expect(redeem(code)).toEqual({ ok: true, data: { ownerKey: KEY } })
+    expect(redeem(code)).toEqual({ ok: false, error: 'invalid_code' })
+  })
+
+  test('10 分たつと使えない', () => {
+    const code = makeCode()
+    gas.advanceTime(10 * 60 * 1000 + 1)
+    expect(redeem(code).error).toBe('invalid_code')
+  })
+
+  test('10 分以内なら使える', () => {
+    const code = makeCode()
+    gas.advanceTime(10 * 60 * 1000 - 1000)
+    expect(redeem(code).data.ownerKey).toBe(KEY)
+  })
+
+  test('鍵を作り直したあとは、前に出した合言葉は使えない', () => {
+    const code = makeCode()
+    gas.properties.set('OWNER_KEY', 'b'.repeat(64))
+    expect(redeem(code).error).toBe('invalid_code')
+  })
+
+  test('有効な合言葉は 5 つまでで、超えると古いものから使えなくなる', () => {
+    const codes = Array.from({ length: 6 }, (_, i) => {
+      gas.advanceTime(1000 * (i + 1))
+      return makeCode()
+    })
+    expect(redeem(codes[0]).error).toBe('invalid_code')
+    for (const code of codes.slice(1)) expect(redeem(code).data.ownerKey).toBe(KEY)
+  })
+
+  test.each([undefined, '', 'x', 'c'.repeat(64), 'C'.repeat(64), 123, {}])(
+    '知らない合言葉や形の違う値では、鍵を返さない: %j',
+    (code) => {
+      makeCode()
+      expect(redeem(code)).toEqual({ ok: false, error: 'invalid_code' })
+    },
+  )
+
+  describe('connectCodeStatus (つながったかの確認)', () => {
+    const status = (code: unknown) => call('connectCodeStatus', { ownerKey: KEY, code })
+
+    test('使われる前は waiting、使われたあとは used', () => {
+      const code = makeCode()
+      expect(status(code)).toEqual({ ok: true, data: { status: 'waiting' } })
+      redeem(code)
+      expect(status(code)).toEqual({ ok: true, data: { status: 'used' } })
+    })
+
+    test('使われた合言葉は、期限が切れるまで残っても、もう一度は使えない', () => {
+      const code = makeCode()
+      redeem(code)
+      expect(redeem(code)).toEqual({ ok: false, error: 'invalid_code' })
+      expect(status(code).data.status).toBe('used')
+    })
+
+    test('期限切れ、鍵の作り直し、知らない合言葉は gone', () => {
+      const old = makeCode()
+      gas.advanceTime(10 * 60 * 1000 + 1)
+      expect(status(old).data.status).toBe('gone')
+      expect(status('c'.repeat(64)).data.status).toBe('gone')
+    })
+
+    test.each([undefined, '', 'x', 123, {}])('形の違う値は拒否する: %j', (code) => {
+      expect(status(code)).toEqual({ ok: false, error: 'invalid_request' })
+    })
+
+    test('使った合言葉も、有効な 5 つに数える', () => {
+      const codes = Array.from({ length: 5 }, () => makeCode())
+      redeem(codes[0])
+      makeCode()
+      expect(status(codes[0]).data.status).toBe('gone')
+    })
+  })
+
+  test('合言葉そのものは保存しない (ハッシュだけ)', () => {
+    const code = makeCode()
+    expect([...gas.properties.values()].join('')).not.toContain(code)
+  })
+
+  test('合言葉の作成と引き換えは、ロックの中で動く (同時に使っても 1 回だけ)', () => {
+    gas.lockedActions.length = 0
+    redeem(makeCode())
+    expect(gas.lockedActions).toEqual(['createConnectCode', 'redeemConnectCode'])
   })
 })

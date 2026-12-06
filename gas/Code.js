@@ -7,6 +7,11 @@
  */
 
 var OWNER_KEY_PROPERTY = 'OWNER_KEY';
+/** 別の端末につなぐための、使い捨ての合言葉 (QR コードに入れるもの)。値は {合言葉のハッシュ: 記録}。 */
+var CONNECT_CODES_PROPERTY = 'CONNECT_CODES';
+/** 合言葉が使える時間 (ミリ秒) と、同時に有効にしておく数の上限。 */
+var CONNECT_CODE_LIFETIME = 10 * 60 * 1000;
+var CONNECT_CODE_MAX = 5;
 
 var SHEETS = {
   // 列は右端にだけ追加する。前の版で作った行も、そのまま読めるようにするため。
@@ -48,7 +53,10 @@ function resetOwnerKey() {
   var answer = ui.alert('鍵を作り直すと、今の鍵は使えなくなります。続けますか？', ui.ButtonSet.OK_CANCEL);
   if (answer !== ui.Button.OK) return;
   var key = generateKey_();
-  PropertiesService.getScriptProperties().setProperty(OWNER_KEY_PROPERTY, key);
+  var props = PropertiesService.getScriptProperties();
+  props.setProperty(OWNER_KEY_PROPERTY, key);
+  // 古い鍵の持ち主が出した合言葉も、使えなくする。
+  props.deleteProperty(CONNECT_CODES_PROPERTY);
   showKeyDialog_(key);
 }
 
@@ -139,6 +147,11 @@ var ACTIONS = {
   },
   getEvent: { read: true, run: getEvent_ },
   submitResponse: { write: true, run: submitResponse_ },
+  // 合言葉の読み書きは、同時に使われても 1 回しか使えないように、ロックの中で行う。
+  // シートは変えないので、書き込みの確定 (flush) は要らない。
+  createConnectCode: { ownerOnly: true, read: true, run: createConnectCode_ },
+  redeemConnectCode: { read: true, run: redeemConnectCode_ },
+  connectCodeStatus: { ownerOnly: true, read: true, run: connectCodeStatus_ },
 };
 
 function createEvent_(request) {
@@ -320,6 +333,84 @@ function requireOwner_(ownerKey) {
   if (!expected || typeof ownerKey !== 'string' || hash_(ownerKey) !== hash_(expected)) {
     fail_('forbidden');
   }
+}
+
+// ---- 別の端末につなぐ ----
+
+/**
+ * 鍵そのものを QR コードに入れないための、使い捨ての合言葉を作る。
+ * 合言葉は 10 分だけ、1 回だけ使える。ブラウザの履歴や画面の写真に残っても、あとからは使えない。
+ */
+function createConnectCode_(request) {
+  var now = Date.now();
+  var codes = activeConnectCodes_(now);
+  var hashes = Object.keys(codes).sort(function (a, b) {
+    return codes[a].expiresAt - codes[b].expiresAt;
+  });
+  // 上限を超えたら、古いものから捨てる。
+  while (hashes.length >= CONNECT_CODE_MAX) delete codes[hashes.shift()];
+  var code = generateKey_();
+  var expiresAt = now + CONNECT_CODE_LIFETIME;
+  // 作ったときの鍵も覚えておき、鍵を作り直したあとは使えないようにする。
+  codes[hash_(code)] = { expiresAt: expiresAt, ownerKeyHash: hash_(request.ownerKey) };
+  saveConnectCodes_(codes);
+  return { code: code, expiresAt: expiresAt };
+}
+
+/**
+ * 合言葉と引き換えに、幹事の鍵を返す。使った合言葉は、使ったと印をつけて期限まで残す
+ * (パソコンの画面が「つながった」と分かるように。印があれば、もう一度は使えない)。
+ */
+function redeemConnectCode_(request) {
+  if (typeof request.code !== 'string' || !/^[0-9a-f]{64}$/.test(request.code)) fail_('invalid_code');
+  var now = Date.now();
+  var codes = activeConnectCodes_(now);
+  var codeHash = hash_(request.code);
+  var record = Object.prototype.hasOwnProperty.call(codes, codeHash) ? codes[codeHash] : null;
+  var usable = record && !record.usedAt;
+  if (usable) {
+    record.usedAt = now;
+    saveConnectCodes_(codes);
+  }
+  var key = PropertiesService.getScriptProperties().getProperty(OWNER_KEY_PROPERTY);
+  if (!usable || !key || record.ownerKeyHash !== hash_(key)) fail_('invalid_code');
+  return { ownerKey: key };
+}
+
+/**
+ * 出した合言葉が、もう使われたかを返す (幹事だけ)。
+ * waiting: まだ使われていない / used: 使われた / gone: 期限切れ、上限で消えた、鍵の作り直しなどで使えない
+ */
+function connectCodeStatus_(request) {
+  if (typeof request.code !== 'string' || !/^[0-9a-f]{64}$/.test(request.code)) fail_('invalid_request');
+  var codes = activeConnectCodes_(Date.now());
+  var codeHash = hash_(request.code);
+  var record = Object.prototype.hasOwnProperty.call(codes, codeHash) ? codes[codeHash] : null;
+  if (!record) return { status: 'gone' };
+  return { status: record.usedAt ? 'used' : 'waiting' };
+}
+
+/** 期限の切れていない合言葉。壊れた値は、空として扱う。 */
+function activeConnectCodes_(now) {
+  var codes;
+  try {
+    codes = JSON.parse(PropertiesService.getScriptProperties().getProperty(CONNECT_CODES_PROPERTY) || '{}');
+  } catch (err) {
+    codes = {};
+  }
+  if (!codes || typeof codes !== 'object' || Array.isArray(codes)) codes = {};
+  var active = {};
+  Object.keys(codes).forEach(function (h) {
+    var r = codes[h];
+    if (r && typeof r.expiresAt === 'number' && r.expiresAt > now && typeof r.ownerKeyHash === 'string') active[h] = r;
+  });
+  return active;
+}
+
+function saveConnectCodes_(codes) {
+  var props = PropertiesService.getScriptProperties();
+  if (Object.keys(codes).length === 0) props.deleteProperty(CONNECT_CODES_PROPERTY);
+  else props.setProperty(CONNECT_CODES_PROPERTY, JSON.stringify(codes));
 }
 
 function isTokenOf_(response, editToken) {
