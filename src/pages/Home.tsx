@@ -197,6 +197,8 @@ function Setup({ onDone }: { onDone: (owner: Owner) => void }) {
 
 /** 合言葉が使える時間。Apps Script の CONNECT_CODE_LIFETIME とそろえる。 */
 const CONNECT_CODE_MINUTES = 10
+/** 読み取られたかを調べる間隔 (秒)。 */
+const CONNECT_CHECK_SECONDS = 3
 
 /**
  * 別の端末 (スマホなど) をつなぐための QR コードを出す。
@@ -212,6 +214,10 @@ function ConnectOtherDevice({ owner }: { owner: Owner }) {
   const generation = useRef(0)
   const refreshing = useRef(false)
   const deadline = useRef(0)
+  // 今出している合言葉と、1 秒ごとの数え、読み取られたかを調べている最中か。
+  const shownCode = useRef('')
+  const seconds = useRef(0)
+  const checking = useRef(false)
   // タイマーは useEffect では動かさず、出すときに始めて、閉じるときに止める。
   // hono/jsx/dom (4.13.23) では、useEffect が後始末なしで 2 回動くことがあり、
   // 残ったタイマーが、閉じたあとも Apps Script に合言葉を作りに行き続けていた。
@@ -227,6 +233,7 @@ function ConnectOtherDevice({ owner }: { owner: Owner }) {
     const { code } = await callGas(owner.gasId, 'createConnectCode', { ownerKey: owner.ownerKey })
     if (mine !== generation.current) return
     deadline.current = startedAt + CONNECT_CODE_MINUTES * 60 * 1000
+    shownCode.current = code
     setNow(Date.now())
     setUrl(`${location.origin}${location.pathname}${connectHash(owner.gasId, code)}`)
     timer.current ??= setInterval(everySecond, 1000)
@@ -236,6 +243,7 @@ function ConnectOtherDevice({ owner }: { owner: Owner }) {
   const everySecond = async () => {
     const t = Date.now()
     setNow(t)
+    if (++seconds.current % CONNECT_CHECK_SECONDS === 0) void checkUsed()
     if (t < deadline.current || refreshing.current) return
     const mine = generation.current
     refreshing.current = true
@@ -248,6 +256,26 @@ function ConnectOtherDevice({ owner }: { owner: Owner }) {
       setNote('QR コードを新しくできませんでした。使うときは、もう一度出してください。')
     } finally {
       refreshing.current = false
+    }
+  }
+
+  // 読み取られて (使われて) いたら、QR コードを閉じる。調べられなくても、期限が来れば新しくなるので何もしない。
+  const checkUsed = async () => {
+    if (checking.current || refreshing.current) return
+    const mine = generation.current
+    checking.current = true
+    try {
+      const { status } = await callGas(owner.gasId, 'connectCodeStatus', {
+        ownerKey: owner.ownerKey,
+        code: shownCode.current,
+      })
+      if (status !== 'used' || mine !== generation.current) return
+      close()
+      setNote('スマホがつながりました。QR コードは閉じました。')
+    } catch {
+      // 何もしない。
+    } finally {
+      checking.current = false
     }
   }
 
@@ -289,6 +317,9 @@ function ConnectOtherDevice({ owner }: { owner: Owner }) {
             </p>
             <p className="text-sm">
               読み取られると幹事の操作ができてしまうので、人に見せたり、写真を撮って送ったりしないでください。
+            </p>
+            <p className="text-xs text-stone-500">
+              ※ この画面を開いたままにすると、10 分ごとに新しい QR コードに変わり続けます。つなぎ終わったら「閉じる」を押してください。
             </p>
             <Button variant="sub" onClick={close}>
               閉じる

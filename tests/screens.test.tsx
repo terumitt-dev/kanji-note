@@ -324,3 +324,21 @@ test('QR コードを閉じたあとは、10 分たっても合言葉を作り�
     vi.restoreAllMocks()
   }
 }, 15_000)
+
+test('スマホが QR コードを読み取ってつながると、PC の QR コードが閉じて、つながったと出る', async () => {
+  location.hash = '#/'
+  mount(<App />)
+  await waitFor(() => !!buttonByText('QR コードを出す'))
+  buttonByText('QR コードを出す').click()
+  await waitFor(() => !!container.querySelector('svg[role="img"]'))
+  const url = decodeModules(modulesFromSvg(container.querySelector('svg[role="img"]') as SVGSVGElement))!
+  const code = new URLSearchParams(new URL(url).hash.split('?')[1]).get('c')
+  // 読み取る前は、閉じない。
+  for (let i = 0; i < 120; i++) await tick()
+  expect(container.querySelector('svg[role="img"]')).not.toBeNull()
+  expect(container.textContent).toContain('※ この画面を開いたままにすると')
+  expect(call('redeemConnectCode', { code }).ok).toBe(true)
+  for (let i = 0; i < 200 && container.querySelector('svg[role="img"]'); i++) await tick()
+  expect(container.querySelector('svg[role="img"]')).toBeNull()
+  expect(container.textContent).toContain('スマホがつながりました')
+}, 20_000)

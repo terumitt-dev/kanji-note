@@ -61,6 +61,8 @@ type Actions = {
   createConnectCode: [{ ownerKey: string }, { code: string; expiresAt: number }]
   /** 合言葉と引き換えに、幹事の鍵を受け取る。 */
   redeemConnectCode: [{ code: string }, { ownerKey: string }]
+  /** 出した合言葉が使われたかを調べる (waiting: まだ / used: 使われた / gone: もう使えない)。 */
+  connectCodeStatus: [{ ownerKey: string; code: string }, { status: 'waiting' | 'used' | 'gone' }]
   setClosed: [{ ownerKey: string; eventId: string; closed: boolean }, object]
   setBudget: [{ ownerKey: string; eventId: string; budget: number | null }, object]
   deleteResponse: [{ ownerKey: string; eventId: string; responseId: string }, object]
@@ -88,6 +90,7 @@ const ACTION_MESSAGES: Partial<Record<keyof Actions, Record<string, string>>> = 
   },
   deleteEvent: { invalid_request: OLD_GAS },
   createConnectCode: { invalid_request: OLD_GAS },
+  connectCodeStatus: { invalid_request: OLD_GAS },
   redeemConnectCode: {
     invalid_request: OLD_GAS,
     invalid_code:

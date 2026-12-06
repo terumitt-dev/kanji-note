@@ -151,6 +151,7 @@ var ACTIONS = {
   // シートは変えないので、書き込みの確定 (flush) は要らない。
   createConnectCode: { ownerOnly: true, read: true, run: createConnectCode_ },
   redeemConnectCode: { read: true, run: redeemConnectCode_ },
+  connectCodeStatus: { ownerOnly: true, read: true, run: connectCodeStatus_ },
 };
 
 function createEvent_(request) {
@@ -356,19 +357,37 @@ function createConnectCode_(request) {
   return { code: code, expiresAt: expiresAt };
 }
 
-/** 合言葉と引き換えに、幹事の鍵を返す。使った合言葉は消す。 */
+/**
+ * 合言葉と引き換えに、幹事の鍵を返す。使った合言葉は、使ったと印をつけて期限まで残す
+ * (パソコンの画面が「つながった」と分かるように。印があれば、もう一度は使えない)。
+ */
 function redeemConnectCode_(request) {
   if (typeof request.code !== 'string' || !/^[0-9a-f]{64}$/.test(request.code)) fail_('invalid_code');
-  var codes = activeConnectCodes_(Date.now());
+  var now = Date.now();
+  var codes = activeConnectCodes_(now);
   var codeHash = hash_(request.code);
   var record = Object.prototype.hasOwnProperty.call(codes, codeHash) ? codes[codeHash] : null;
-  if (record) {
-    delete codes[codeHash];
+  var usable = record && !record.usedAt;
+  if (usable) {
+    record.usedAt = now;
     saveConnectCodes_(codes);
   }
   var key = PropertiesService.getScriptProperties().getProperty(OWNER_KEY_PROPERTY);
-  if (!record || !key || record.ownerKeyHash !== hash_(key)) fail_('invalid_code');
+  if (!usable || !key || record.ownerKeyHash !== hash_(key)) fail_('invalid_code');
   return { ownerKey: key };
+}
+
+/**
+ * 出した合言葉が、もう使われたかを返す (幹事だけ)。
+ * waiting: まだ使われていない / used: 使われた / gone: 期限切れ、上限で消えた、鍵の作り直しなどで使えない
+ */
+function connectCodeStatus_(request) {
+  if (typeof request.code !== 'string' || !/^[0-9a-f]{64}$/.test(request.code)) fail_('invalid_request');
+  var codes = activeConnectCodes_(Date.now());
+  var codeHash = hash_(request.code);
+  var record = Object.prototype.hasOwnProperty.call(codes, codeHash) ? codes[codeHash] : null;
+  if (!record) return { status: 'gone' };
+  return { status: record.usedAt ? 'used' : 'waiting' };
 }
 
 /** 期限の切れていない合言葉。壊れた値は、空として扱う。 */
