@@ -205,62 +205,74 @@ const CONNECT_CODE_MINUTES = 10
  */
 function ConnectOtherDevice({ owner }: { owner: Owner }) {
   const [url, setUrl] = useState('')
-  const [deadline, setDeadline] = useState(0)
   const [now, setNow] = useState(0)
   const [note, setNote] = useState('')
   const { busy, error, run } = useAsyncAction()
-  // 出している間だけ true。閉じたあとに、通信の返事で QR コードが出てしまわないようにする。
-  const open = useRef(false)
+  // 出すたび・閉じるたびに 1 増やす。前に出した QR コードの通信の返事 (成功も失敗も) を、今の表示に反映しないようにする。
+  const generation = useRef(0)
   const refreshing = useRef(false)
+  const deadline = useRef(0)
+  // タイマーは useEffect では動かさず、出すときに始めて、閉じるときに止める。
+  // hono/jsx/dom (4.13.23) では、useEffect が後始末なしで 2 回動くことがあり、
+  // 残ったタイマーが、閉じたあとも Apps Script に合言葉を作りに行き続けていた。
+  const timer = useRef<ReturnType<typeof setInterval> | undefined>(undefined)
+  const stopTimer = () => {
+    clearInterval(timer.current)
+    timer.current = undefined
+  }
 
-  const issue = async () => {
+  const issue = async (mine: number) => {
     // 数え始めは通信の前にして、Apps Script の期限より後にならないようにする。
     const startedAt = Date.now()
     const { code } = await callGas(owner.gasId, 'createConnectCode', { ownerKey: owner.ownerKey })
-    if (!open.current) return
-    setDeadline(startedAt + CONNECT_CODE_MINUTES * 60 * 1000)
+    if (mine !== generation.current) return
+    deadline.current = startedAt + CONNECT_CODE_MINUTES * 60 * 1000
     setNow(Date.now())
     setUrl(`${location.origin}${location.pathname}${connectHash(owner.gasId, code)}`)
+    timer.current ??= setInterval(everySecond, 1000)
+  }
+
+  // 1 秒ごとに残り時間を更新し、期限が来たら新しい QR コードに変える。
+  const everySecond = async () => {
+    const t = Date.now()
+    setNow(t)
+    if (t < deadline.current || refreshing.current) return
+    const mine = generation.current
+    refreshing.current = true
+    try {
+      await issue(mine)
+    } catch {
+      // 閉じたり出し直したりしたあとなら、今の QR コードには関係ない。
+      if (mine !== generation.current) return
+      close()
+      setNote('QR コードを新しくできませんでした。使うときは、もう一度出してください。')
+    } finally {
+      refreshing.current = false
+    }
   }
 
   const show = () =>
     run(async () => {
       setNote('')
-      open.current = true
-      try {
-        await issue()
-      } catch (e) {
-        open.current = false
-        throw e
-      }
+      await issue(++generation.current)
     })
 
   const close = () => {
-    open.current = false
+    generation.current++
+    stopTimer()
     setUrl('')
   }
 
-  // 1 秒ごとに残り時間を更新し、期限が来たら新しい QR コードに変える。
-  useEffect(() => {
-    if (!url) return
-    const timer = setInterval(async () => {
-      const t = Date.now()
-      setNow(t)
-      if (t < deadline || refreshing.current) return
-      refreshing.current = true
-      try {
-        await issue()
-      } catch {
-        close()
-        setNote('QR コードを新しくできませんでした。使うときは、もう一度出してください。')
-      } finally {
-        refreshing.current = false
-      }
-    }, 1000)
-    return () => clearInterval(timer)
-  }, [url, deadline])
+  // 画面を離れたら、タイマーを止め、通信中の返事も反映しない。
+  useEffect(
+    () => () => {
+      generation.current++
+      stopTimer()
+    },
+    [],
+  )
 
-  const left = Math.max(0, Math.ceil((deadline - now) / 1000))
+  const left = Math.max(0, Math.ceil((deadline.current - now) / 1000))
   const remaining = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`
 
   return (
