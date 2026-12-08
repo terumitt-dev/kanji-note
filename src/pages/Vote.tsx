@@ -34,7 +34,13 @@ export function Vote({ gasId, eventId }: { gasId: string; eventId: string }) {
     setData(loaded)
     setName(loaded.mine?.name ?? '')
     setAnswers(loaded.mine?.answers ?? loaded.event.dates.map(() => ''))
-    setAltPicked(loaded.mine?.altDates?.map((a) => ({ date: a.date, time: a.time })) ?? [])
+    // 会を作った人が候補日に足した日は、もう上の ○△× で答えるので、選んだ日から外す。
+    // 残すと「もう候補日にあります」で送れなくなる。
+    setAltPicked(
+      (loaded.mine?.altDates ?? [])
+        .filter((a) => !loaded.event.dates.includes(altDateLabel(a)))
+        .map((a) => ({ date: a.date, time: a.time })),
+    )
     setAltTime('')
   }, [gasId, eventId])
 

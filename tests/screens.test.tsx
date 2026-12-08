@@ -453,3 +453,31 @@ test('幹事の画面で、× の人の都合の良い日を候補日に足せ�
   expect(event.responses.map((r: { answers: string[] }) => r.answers[2])).toEqual(['', ''])
   expect(container.textContent).not.toContain('× の人の都合の良い日')
 })
+
+test('都合の良い日が候補日に足されたあとも、選び直さずに答え直せる', async () => {
+  const date = daysLater(10)
+  const BOB = { responseId: '4'.repeat(32), editToken: '5'.repeat(32) }
+  call('submitResponse', { eventId: EVENT, ...BOB, name: 'はなこ', answers: ['yes', 'no'], altDates: [{ date, time: '19:00' }] })
+  const added = call('getEventAsOwner', { ownerKey: KEY, eventId: EVENT }).data
+  const [, m, d] = date.split('-').map(Number)
+  const label = `${m}/${d}(${'日月火水木金土'[new Date(date + 'T00:00').getDay()]}) 19:00`
+  call('updateEvent', { ownerKey: KEY, eventId: EVENT, title: '忘年会', dates: [...added.event.dates, label], previousDates: added.event.dates })
+
+  // はなこのブラウザで、投票の画面を開き直す。
+  localStorage.clear()
+  localStorage.setItem(`kanji-note:edit:mock:${EVENT}`, JSON.stringify(BOB))
+  location.hash = `#/e?g=mock&e=${EVENT}`
+  mount(<App />)
+  await waitFor(() => !!buttonByText('返事を書き直す'))
+  const fieldsets = [...container.querySelectorAll('form fieldset')] as HTMLFieldSetElement[]
+  ;[...fieldsets[2].querySelectorAll('button')].find((b) => b.textContent === '○')!.click()
+  await tick()
+  // 前の × は残っているので、カレンダーは出るが、足された日は選んだ日に入っていない。
+  expect(container.textContent).toContain('都合の良い日 (タップで選ぶ・外す)')
+  expect(container.textContent).not.toContain('選んだ日：')
+  buttonByText('返事を書き直す').click()
+  await waitFor(() => container.textContent!.includes('しかと承りました'))
+  const saved = call('getEventAsOwner', { ownerKey: KEY, eventId: EVENT }).data.responses.find((r: { name: string }) => r.name === 'はなこ')
+  expect(saved.answers).toEqual(['yes', 'no', 'yes'])
+  expect(saved.altDates).toEqual([])
+})

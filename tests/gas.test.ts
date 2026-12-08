@@ -185,6 +185,8 @@ describe('× を付けた人の都合の良い日', () => {
     { altDates: [{ date: '12/25', time: '' }] },
     { altDates: [{ date: '2026-13-01', time: '' }] },
     { altDates: [{ date: '2026-12-25', time: '25:00' }] },
+    // 画面の時間は 2 桁で、候補日と同じ書き方になる。1 桁は、候補日との重なりを見逃すので受け付けない。
+    { altDates: [{ date: '2026-12-25', time: '9:00' }] },
     { altDates: [{ date: '2026-12-25', time: '=1+1' }] },
     { altDates: [ALT[0], ALT[0]] },
     { altDates: Array.from({ length: 6 }, (_, i) => ({ date: `2027-01-0${i + 1}`, time: '' })) },
