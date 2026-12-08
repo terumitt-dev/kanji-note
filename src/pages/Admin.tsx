@@ -151,7 +151,7 @@ export function Admin({ gasId, eventId }: { gasId: string; eventId: string }) {
             />
           </Card>
           {altGroups.length > 0 && (
-            <Card title="× の人の都合の良い日">
+            <Card title="「ごめん」の人の都合の良い日">
               <AltDateList
                 groups={altGroups}
                 action={(g) => (

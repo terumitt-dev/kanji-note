@@ -350,16 +350,16 @@ function daysLater(days: number) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
-/** 投票の画面で、名前を入れて ○ と × を選ぶ。 */
+/** 投票の画面で、名前を入れて OK と ごめん を選ぶ。 */
 async function answerYesNo(name: string) {
   const input = container.querySelector('input[maxlength="20"]') as HTMLInputElement
   input.value = name
   input.dispatchEvent(new Event('input', { bubbles: true }))
   await tick()
   const fieldsets = [...container.querySelectorAll('form fieldset')] as HTMLFieldSetElement[]
-  ;[...fieldsets[0].querySelectorAll('button')].find((b) => b.textContent === '○')!.click()
+  ;[...fieldsets[0].querySelectorAll('button')].find((b) => b.textContent === 'OK')!.click()
   await tick()
-  ;[...fieldsets[1].querySelectorAll('button')].find((b) => b.textContent === '×')!.click()
+  ;[...fieldsets[1].querySelectorAll('button')].find((b) => b.textContent === 'ごめん')!.click()
   await tick()
 }
 
@@ -368,6 +368,9 @@ test('× を選んだ人は、都合の良い日をカレンダーで選んで�
   location.hash = `#/e?g=mock&e=${EVENT}`
   mount(<App />)
   await waitFor(() => !!buttonByText('返事を送る'))
+  // 回答のボタンは、記号ではなく短い言葉。
+  const firstChoices = [...container.querySelectorAll('form fieldset')][0].querySelectorAll('button')
+  expect([...firstChoices].map((b) => b.textContent)).toEqual(['OK', '調整中', 'ごめん'])
   // × を選ぶまでは、都合の良い日を聞かない。
   expect(container.textContent).not.toContain('都合の良い日 (タップで選ぶ・外す)')
 
@@ -385,7 +388,7 @@ test('× を選んだ人は、都合の良い日をカレンダーで選んで�
 
   const saved = call('getEventAsOwner', { ownerKey: KEY, eventId: EVENT }).data.responses
   expect(saved.find((r: { name: string }) => r.name === 'はなこ').altDates).toEqual([{ date: picked, time: '' }])
-  await waitFor(() => container.textContent!.includes('× の人の都合の良い日'))
+  await waitFor(() => container.textContent!.includes('「ごめん」の人の都合の良い日'))
   // 書き直す画面でも、選んだ日が残っている。
   expect(container.querySelector(`button[data-date="${picked}"]`)?.getAttribute('aria-pressed')).toBe('true')
 })
@@ -429,7 +432,7 @@ test('古い Apps Script では、都合の良い日を聞かない', async () =
   await waitFor(() => container.textContent!.includes('しかと承りました'))
 })
 
-test('幹事の画面で、× の人の都合の良い日を候補日に足せる', async () => {
+test('幹事の画面で、「ごめん」の人の都合の良い日を候補日に足せる', async () => {
   const date = daysLater(10)
   call('submitResponse', {
     eventId: EVENT,
@@ -451,7 +454,7 @@ test('幹事の画面で、× の人の都合の良い日を候補日に足せ�
   expect(event.event.dates[2]).toMatch(/^\d+\/\d+\(.\) 19:00$/)
   // 足した日は、全員が未回答になる。
   expect(event.responses.map((r: { answers: string[] }) => r.answers[2])).toEqual(['', ''])
-  expect(container.textContent).not.toContain('× の人の都合の良い日')
+  expect(container.textContent).not.toContain('「ごめん」の人の都合の良い日')
 })
 
 test('都合の良い日が候補日に足されたあとも、選び直さずに答え直せる', async () => {
@@ -470,7 +473,7 @@ test('都合の良い日が候補日に足されたあとも、選び直さず�
   mount(<App />)
   await waitFor(() => !!buttonByText('返事を書き直す'))
   const fieldsets = [...container.querySelectorAll('form fieldset')] as HTMLFieldSetElement[]
-  ;[...fieldsets[2].querySelectorAll('button')].find((b) => b.textContent === '○')!.click()
+  ;[...fieldsets[2].querySelectorAll('button')].find((b) => b.textContent === 'OK')!.click()
   await tick()
   // 前の × は残っているので、カレンダーは出るが、足された日は選んだ日に入っていない。
   expect(container.textContent).toContain('都合の良い日 (タップで選ぶ・外す)')

@@ -233,10 +233,10 @@ function AddMembers({
             disabled={candidates.length === 0 || candidates.length > room}
             onClick={() => onAdd(candidates.map((r) => ({ name: r.name, responseId: r.responseId })))}
           >
-            ○の {candidates.length}人を追加
+            OK の {candidates.length}人を追加
           </Button>
           <ErrorText message={tooMany(candidates.length)} />
-          <p className="text-sm">△の人や、投票していない人は、下の欄から追加してください。</p>
+          <p className="text-sm">調整中の人や、投票していない人は、下の欄から追加してください。</p>
         </div>
       ) : (
         <Button variant="sub" disabled={busy} onClick={loadVotes}>
