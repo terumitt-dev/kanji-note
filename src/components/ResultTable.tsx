@@ -51,7 +51,8 @@ export function ResultTable({
         <tfoot>
           {(['yes', 'maybe', 'no'] as const).map((answer) => (
             <tr key={answer}>
-              <th className="p-1 text-left">{MARKS[answer]} の数</th>
+              {/* 「調整中 の数」は長いので、空白の所でだけ折り返す (スマホの幅で表が右にはみ出さないように)。 */}
+              <th className="p-1 text-left break-keep whitespace-normal">{MARKS[answer]} の数</th>
               {dates.map((_, i) => (
                 <td key={i}>{count(i, answer)}</td>
               ))}
