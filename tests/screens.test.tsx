@@ -342,3 +342,114 @@ test('スマホが QR コードを読み取ってつながると、PC の QR コ
   expect(container.querySelector('svg[role="img"]')).toBeNull()
   expect(container.textContent).toContain('スマホがつながりました')
 }, 20_000)
+
+/** 今日から days 日後の日付 ("2026-12-20")。過ぎた日は出さないので、テストでは先の日を使う。 */
+function daysLater(days: number) {
+  const d = new Date()
+  d.setDate(d.getDate() + days)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+/** 投票の画面で、名前を入れて ○ と × を選ぶ。 */
+async function answerYesNo(name: string) {
+  const input = container.querySelector('input[maxlength="20"]') as HTMLInputElement
+  input.value = name
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+  await tick()
+  const fieldsets = [...container.querySelectorAll('form fieldset')] as HTMLFieldSetElement[]
+  ;[...fieldsets[0].querySelectorAll('button')].find((b) => b.textContent === '○')!.click()
+  await tick()
+  ;[...fieldsets[1].querySelectorAll('button')].find((b) => b.textContent === '×')!.click()
+  await tick()
+}
+
+test('× を選んだ人は、都合の良い日をカレンダーで選んで送れ、みんなにも見える', async () => {
+  localStorage.clear()
+  location.hash = `#/e?g=mock&e=${EVENT}`
+  mount(<App />)
+  await waitFor(() => !!buttonByText('返事を送る'))
+  // × を選ぶまでは、都合の良い日を聞かない。
+  expect(container.textContent).not.toContain('都合の良い日 (タップで選ぶ・外す)')
+
+  await answerYesNo('はなこ')
+  await waitFor(() => container.textContent!.includes('都合の良い日 (タップで選ぶ・外す)'))
+  ;(container.querySelector('button[aria-label="次の月"]') as HTMLButtonElement).click()
+  await tick()
+  const firstDay = container.querySelector('button[data-date$="-01"]') as HTMLButtonElement
+  const picked = firstDay.dataset.date!
+  firstDay.click()
+  await tick()
+
+  buttonByText('返事を送る').click()
+  await waitFor(() => container.textContent!.includes('しかと承りました'))
+
+  const saved = call('getEventAsOwner', { ownerKey: KEY, eventId: EVENT }).data.responses
+  expect(saved.find((r: { name: string }) => r.name === 'はなこ').altDates).toEqual([{ date: picked, time: '' }])
+  await waitFor(() => container.textContent!.includes('× の人の都合の良い日'))
+  // 書き直す画面でも、選んだ日が残っている。
+  expect(container.querySelector(`button[data-date="${picked}"]`)?.getAttribute('aria-pressed')).toBe('true')
+})
+
+test('もう候補にある日時を都合の良い日に選ぶと、送らずに知らせる', async () => {
+  const date = daysLater(20)
+  const [, m, d] = date.split('-').map(Number)
+  const weekday = '日月火水木金土'[new Date(date + 'T00:00').getDay()]
+  const label = `${m}/${d}(${weekday})`
+  call('updateEvent', { ownerKey: KEY, eventId: EVENT, title: '忘年会', dates: ['12/18', label], previousDates: ['12/18', '12/19'] })
+  localStorage.clear()
+  location.hash = `#/e?g=mock&e=${EVENT}`
+  mount(<App />)
+  await waitFor(() => !!buttonByText('返事を送る'))
+  await answerYesNo('はなこ')
+  await waitFor(() => !!container.querySelector('button[aria-label="次の月"]'))
+  for (let i = 0; i < 3 && !container.querySelector(`button[data-date="${date}"]`); i++) {
+    ;(container.querySelector('button[aria-label="次の月"]') as HTMLButtonElement).click()
+    await tick()
+  }
+  ;(container.querySelector(`button[data-date="${date}"]`) as HTMLButtonElement).click()
+  await tick()
+  buttonByText('返事を送る').click()
+  await waitFor(() => container.textContent!.includes('もう候補日にあります'))
+  expect(call('getEvent', { eventId: EVENT }).data.responses.map((r: { name: string }) => r.name)).toEqual(['たろう'])
+})
+
+test('古い Apps Script では、都合の良い日を聞かない', async () => {
+  vi.stubGlobal('fetch', async (_url: string, init: { body: string }) => {
+    const result = JSON.parse(gas.post(init.body))
+    if (result.data) delete result.data.acceptsAltDates
+    return new Response(JSON.stringify(result))
+  })
+  localStorage.clear()
+  location.hash = `#/e?g=mock&e=${EVENT}`
+  mount(<App />)
+  await waitFor(() => !!buttonByText('返事を送る'))
+  await answerYesNo('はなこ')
+  expect(container.textContent).not.toContain('都合の良い日')
+  buttonByText('返事を送る').click()
+  await waitFor(() => container.textContent!.includes('しかと承りました'))
+})
+
+test('幹事の画面で、× の人の都合の良い日を候補日に足せる', async () => {
+  const date = daysLater(10)
+  call('submitResponse', {
+    eventId: EVENT,
+    responseId: '4'.repeat(32),
+    editToken: '5'.repeat(32),
+    name: 'はなこ',
+    answers: ['no', 'no'],
+    altDates: [{ date, time: '19:00' }],
+  })
+  location.hash = `#/admin?g=mock&e=${EVENT}`
+  mount(<App />)
+  await waitFor(() => !!buttonByText('候補日に足す'))
+  expect(container.textContent).toContain('はなこ (1人)')
+  buttonByText('候補日に足す').click()
+  await waitFor(() => !buttonByText('候補日に足す'))
+
+  const event = call('getEventAsOwner', { ownerKey: KEY, eventId: EVENT }).data
+  expect(event.event.dates).toHaveLength(3)
+  expect(event.event.dates[2]).toMatch(/^\d+\/\d+\(.\) 19:00$/)
+  // 足した日は、全員が未回答になる。
+  expect(event.responses.map((r: { answers: string[] }) => r.answers[2])).toEqual(['', ''])
+  expect(container.textContent).not.toContain('× の人の都合の良い日')
+})

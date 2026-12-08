@@ -1,7 +1,11 @@
 import { useCallback, useEffect } from 'hono/jsx/dom'
 import { useState } from '../state.ts'
+import { altDateLabel, groupAltDates } from '../altDates.ts'
 import { type Answer, callGas } from '../api.ts'
 import { budgetLabel } from '../budget.ts'
+import { MAX_ALT_DATES, type Picked, toIsoDate } from '../calendar.ts'
+import { AltDateList } from '../components/AltDateList.tsx'
+import { DatePicker } from '../components/DatePicker.tsx'
 import { MARKS, ResultTable } from '../components/ResultTable.tsx'
 import { Button, Card, ErrorText } from '../components/ui.tsx'
 import { randomId } from '../ids.ts'
@@ -18,6 +22,9 @@ export function Vote({ gasId, eventId }: { gasId: string; eventId: string }) {
   const [data, setData] = useState<Loaded | null>(null)
   const [name, setName] = useState('')
   const [answers, setAnswers] = useState<(Answer | '')[]>([])
+  // × を付けた人が選ぶ、都合の良い日。
+  const [altPicked, setAltPicked] = useState<Picked[]>([])
+  const [altTime, setAltTime] = useState('')
   const [sent, setSent] = useState(false)
   const loading = useAsyncAction()
   const sending = useAsyncAction()
@@ -27,6 +34,8 @@ export function Vote({ gasId, eventId }: { gasId: string; eventId: string }) {
     setData(loaded)
     setName(loaded.mine?.name ?? '')
     setAnswers(loaded.mine?.answers ?? loaded.event.dates.map(() => ''))
+    setAltPicked(loaded.mine?.altDates?.map((a) => ({ date: a.date, time: a.time })) ?? [])
+    setAltTime('')
   }, [gasId, eventId])
 
   const { run: runLoading } = loading
@@ -51,13 +60,21 @@ export function Vote({ gasId, eventId }: { gasId: string; eventId: string }) {
       </>
     )
   }
-  const { event, mine, responses } = data
+  const { event, mine, responses, acceptsAltDates } = data
+  const hasNo = answers.includes('no')
+  // 古い Apps Script は都合の良い日を保存しないので、選ぶ欄を出さない。
+  const asksAltDates = acceptsAltDates === true && hasNo
+  const altGroups = responses ? groupAltDates(responses, event.dates, toIsoDate(new Date())) : []
 
   const submit = (e: Event) => {
     e.preventDefault()
     setSent(false)
     sending.run(async () => {
       if (answers.some((a) => !a)) throw new Error('すべての候補日に ○△× を選んでください。')
+      // × がなければ、都合の良い日は送らない (前に選んだ日も消す)。
+      const altDates = hasNo ? altPicked.map((p) => ({ date: p.date, time: p.time ?? altTime })) : []
+      const already = altDates.map(altDateLabel).find((label) => event.dates.includes(label))
+      if (already) throw new Error(`「${already}」は、もう候補日にあります。上の ○△× で答えてください。`)
       let key = loadEditKey(gasId, eventId)
       if (!key) {
         key = { responseId: randomId(), editToken: randomId() }
@@ -75,6 +92,7 @@ export function Vote({ gasId, eventId }: { gasId: string; eventId: string }) {
         name,
         answers: answers as Answer[],
         dates: event.dates,
+        ...(acceptsAltDates ? { altDates } : {}),
       })
       setSent(true)
       await load()
@@ -122,6 +140,21 @@ export function Vote({ gasId, eventId }: { gasId: string; eventId: string }) {
                 </div>
               </fieldset>
             ))}
+            {asksAltDates && (
+              // 入力欄のある部品を含むので div で包む (App.tsx の注意と同じ理由)。
+              <div className="space-y-2 rounded-lg bg-stone-100 p-3">
+                <p className="text-sm">× の日の代わりに、都合の良い日があれば選んでください (選ばなくても送れます)。</p>
+                <DatePicker
+                  picked={altPicked}
+                  commonTime={altTime}
+                  max={MAX_ALT_DATES}
+                  legend="都合の良い日 (タップで選ぶ・外す)"
+                  noun="日"
+                  onPickedChange={setAltPicked}
+                  onCommonTimeChange={setAltTime}
+                />
+              </div>
+            )}
             <ErrorText message={sending.error} />
             <Button type="submit" disabled={sending.busy}>
               {sending.busy ? '送信中…' : mine ? '返事を書き直す' : '返事を送る'}
@@ -137,6 +170,11 @@ export function Vote({ gasId, eventId }: { gasId: string; eventId: string }) {
       {responses && (
         <Card title="みんなの都合">
           <ResultTable dates={event.dates} responses={responses} />
+        </Card>
+      )}
+      {altGroups.length > 0 && (
+        <Card title="× の人の都合の良い日">
+          <AltDateList groups={altGroups} />
         </Card>
       )}
       <Button variant="sub" disabled={loading.busy} onClick={() => loading.run(load)}>
