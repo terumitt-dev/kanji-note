@@ -1,7 +1,8 @@
 import type { Child } from 'hono/jsx/dom'
 import type { Answer, VoteResponse } from '../api.ts'
 
-export const MARKS: Record<Answer, string> = { yes: '○', maybe: '△', no: '×' }
+/** 回答の呼び方。丸・三角・バツの記号は冷たく感じるという声があったので、短い言葉にしている。保存する値は yes / maybe / no のまま。 */
+export const MARKS: Record<Answer, string> = { yes: 'OK', maybe: '調整中', no: 'ごめん' }
 
 export function ResultTable({
   dates,
@@ -39,7 +40,7 @@ export function ResultTable({
                 // あとから足した候補日には、回答し直すまで印がない。
                 const answer = r.answers[i]
                 return (
-                  <td key={i} className="p-2 text-lg">
+                  <td key={i} className="p-2">
                     {answer ? MARKS[answer] : <span aria-label="未回答">−</span>}
                   </td>
                 )
@@ -50,7 +51,8 @@ export function ResultTable({
         <tfoot>
           {(['yes', 'maybe', 'no'] as const).map((answer) => (
             <tr key={answer}>
-              <th className="p-1 text-left">{MARKS[answer]} の数</th>
+              {/* 「調整中 の数」は長いので、空白の所でだけ折り返す (スマホの幅で表が右にはみ出さないように)。 */}
+              <th className="p-1 text-left break-keep whitespace-normal">{MARKS[answer]} の数</th>
               {dates.map((_, i) => (
                 <td key={i}>{count(i, answer)}</td>
               ))}

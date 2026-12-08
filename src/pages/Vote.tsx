@@ -34,7 +34,7 @@ export function Vote({ gasId, eventId }: { gasId: string; eventId: string }) {
     setData(loaded)
     setName(loaded.mine?.name ?? '')
     setAnswers(loaded.mine?.answers ?? loaded.event.dates.map(() => ''))
-    // 会を作った人が候補日に足した日は、もう上の ○△× で答えるので、選んだ日から外す。
+    // 会を作った人が候補日に足した日は、もう上の候補日として答えるので、選んだ日から外す。
     // 残すと「もう候補日にあります」で送れなくなる。
     setAltPicked(
       (loaded.mine?.altDates ?? [])
@@ -76,11 +76,11 @@ export function Vote({ gasId, eventId }: { gasId: string; eventId: string }) {
     e.preventDefault()
     setSent(false)
     sending.run(async () => {
-      if (answers.some((a) => !a)) throw new Error('すべての候補日に ○△× を選んでください。')
+      if (answers.some((a) => !a)) throw new Error('すべての候補日に OK・調整中・ごめん のどれかを選んでください。')
       // × がなければ、都合の良い日は送らない (前に選んだ日も消す)。
       const altDates = hasNo ? altPicked.map((p) => ({ date: p.date, time: p.time ?? altTime })) : []
       const already = altDates.map(altDateLabel).find((label) => event.dates.includes(label))
-      if (already) throw new Error(`「${already}」は、もう候補日にあります。上の ○△× で答えてください。`)
+      if (already) throw new Error(`「${already}」は、もう候補日にあります。上の候補日で答えてください。`)
       let key = loadEditKey(gasId, eventId)
       if (!key) {
         key = { responseId: randomId(), editToken: randomId() }
@@ -121,7 +121,7 @@ export function Vote({ gasId, eventId }: { gasId: string; eventId: string }) {
           </p>
           {mine?.answers.some((a) => !a) && (
             <p role="status" className="rounded-lg bg-amber-100 p-2 text-sm">
-              候補日が増えました。新しい日にも ○△× を選んで、「返事を書き直す」を押してください。
+              候補日が増えました。新しい日にも OK・調整中・ごめん のどれかを選んで、「返事を書き直す」を押してください。
             </p>
           )}
           <form onSubmit={submit} className="space-y-3">
@@ -149,7 +149,7 @@ export function Vote({ gasId, eventId }: { gasId: string; eventId: string }) {
             {asksAltDates && (
               // 入力欄のある部品を含むので div で包む (App.tsx の注意と同じ理由)。
               <div className="space-y-2 rounded-lg bg-stone-100 p-3">
-                <p className="text-sm">× の日の代わりに、都合の良い日があれば選んでください (選ばなくても送れます)。</p>
+                <p className="text-sm">「ごめん」の日の代わりに、都合の良い日があれば選んでください (選ばなくても送れます)。</p>
                 <DatePicker
                   picked={altPicked}
                   commonTime={altTime}
@@ -179,7 +179,7 @@ export function Vote({ gasId, eventId }: { gasId: string; eventId: string }) {
         </Card>
       )}
       {altGroups.length > 0 && (
-        <Card title="× の人の都合の良い日">
+        <Card title="「ごめん」の人の都合の良い日">
           <AltDateList groups={altGroups} />
         </Card>
       )}
