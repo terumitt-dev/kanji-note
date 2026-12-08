@@ -43,6 +43,9 @@ export function candidateLabels(picked: Picked[], commonTime: string): string[] 
 /** 候補日は最大 20 件。Apps Script の LIMITS.dates とそろえる。 */
 export const MAX_DATES = 20
 
+/** × を付けた人が選べる「都合の良い日」は最大 5 件。Apps Script の LIMITS.altDates とそろえる。 */
+export const MAX_ALT_DATES = 5
+
 /** 変えたあとの候補日。残す日を前に、足す日を後ろに並べる。同じ候補日が 2 つあれば、エラーの文を返す。 */
 export function editedDates(
   dates: string[],

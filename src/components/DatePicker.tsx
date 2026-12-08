@@ -10,12 +10,17 @@ export function DatePicker({
   picked,
   commonTime,
   max,
+  legend = '宴の候補日 (タップで選ぶ・外す)',
+  noun = '候補',
   onPickedChange,
   onCommonTimeChange,
 }: {
   picked: Picked[]
   commonTime: string
   max: number
+  /** 参加者が使うときは、「候補日」ではなく、その人の都合の良い日として見出しを変える。 */
+  legend?: string
+  noun?: string
   onPickedChange: (picked: Picked[]) => void
   onCommonTimeChange: (time: string) => void
 }) {
@@ -27,7 +32,7 @@ export function DatePicker({
 
   return (
     <fieldset className="space-y-3">
-      <legend className="mb-2 text-sm">宴の候補日 (タップで選ぶ・外す)</legend>
+      <legend className="mb-2 text-sm">{legend}</legend>
 
       <div className="flex items-center justify-between">
         <Button variant="sub" aria-label="前の月" disabled={isFirstMonth} onClick={() => setShown(shiftMonth(shown, -1))}>
@@ -77,7 +82,7 @@ export function DatePicker({
       {picked.length > 0 && (
         <div className="space-y-2">
           <p role="status" className="text-sm">
-            選んだ候補：{picked.length}件{full && ` (上限は ${max} 件です)`}
+            選んだ{noun}：{picked.length}件{full && ` (上限は ${max} 件です)`}
           </p>
           <ul className="space-y-2">
             {picked.map((p) => {

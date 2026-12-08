@@ -10,8 +10,13 @@ export type EventInfo = {
   /** 一人当たりの予定金額。null は未定。古い Apps Script は、この項目を返さない。 */
   budget?: number | null
 }
-/** '' は未回答。会を作ったあとに足した候補日では、回答し直すまで '' になる。 */
-export type VoteResponse = { responseId: string; name: string; answers: (Answer | '')[] }
+/** × を付けた人が選んだ「都合の良い日」。date は "2026-12-20"、time の '' は時間の指定なし。 */
+export type AltDate = { date: string; time: string }
+/**
+ * '' は未回答。会を作ったあとに足した候補日では、回答し直すまで '' になる。
+ * altDates は、古い Apps Script では返らない。
+ */
+export type VoteResponse = { responseId: string; name: string; answers: (Answer | '')[]; altDates?: AltDate[] }
 export type EventSummary = { id: string; title: string; closed: boolean }
 
 type Actions = {
@@ -29,7 +34,13 @@ type Actions = {
   ]
   getEvent: [
     { eventId: string; responseId?: string; editToken?: string },
-    { event: EventInfo; mine: VoteResponse | null; responses: VoteResponse[] | null },
+    {
+      event: EventInfo
+      mine: VoteResponse | null
+      responses: VoteResponse[] | null
+      /** 都合の良い日を保存できる Apps Script なら true。古い Apps Script は返さない。 */
+      acceptsAltDates?: boolean
+    },
   ]
   getEventAsOwner: [{ ownerKey: string; eventId: string }, { event: EventInfo; responses: VoteResponse[] }]
   submitResponse: [
@@ -41,6 +52,8 @@ type Actions = {
       answers: Answer[]
       /** 画面に出していた候補日。投票中に候補日が変わっていたら、保存しない。 */
       dates: string[]
+      /** × がある回答だけ。× がなければ、Apps Script は保存しない。 */
+      altDates?: AltDate[]
     },
     object,
   ]

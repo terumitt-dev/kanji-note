@@ -75,7 +75,7 @@ describe('会と回答', () => {
     expect(vote(ALICE).ok).toBe(true)
     expect(vote(ALICE, { answers: ['no', 'maybe'] }).ok).toBe(true)
     expect(view().data.responses).toEqual([
-      { responseId: ALICE.responseId, name: 'たろう', answers: ['no', 'maybe'] },
+      { responseId: ALICE.responseId, name: 'たろう', answers: ['no', 'maybe'], altDates: [] },
     ])
   })
 
@@ -143,6 +143,87 @@ describe('回答を非公開にした会', () => {
 
   test('幹事には全員分を返す', () => {
     expect(call('getEventAsOwner', { ownerKey: KEY, eventId: EVENT }).data.responses).toHaveLength(2)
+  })
+})
+
+describe('× を付けた人の都合の良い日', () => {
+  const ALT = [
+    { date: '2026-12-25', time: '19:00' },
+    { date: '2026-12-26', time: '' },
+  ]
+  const altOf = (data: { responses: { altDates: unknown }[] }) => data.responses[0].altDates
+
+  beforeEach(() => {
+    create()
+  })
+
+  test('× がある回答なら保存し、参加者にも幹事にも返す', () => {
+    expect(vote(ALICE, { altDates: ALT }).ok).toBe(true)
+    expect(altOf(view().data)).toEqual(ALT)
+    expect(view(ALICE).data.mine.altDates).toEqual(ALT)
+    expect(altOf(call('getEventAsOwner', { ownerKey: KEY, eventId: EVENT }).data)).toEqual(ALT)
+  })
+
+  test('画面が見分けられるように、保存できる版だという印を返す', () => {
+    expect(view().data.acceptsAltDates).toBe(true)
+  })
+
+  test('× がない回答では、送られても保存しない (前に選んだ日も消える)', () => {
+    vote(ALICE, { altDates: ALT })
+    expect(vote(ALICE, { answers: ['yes', 'maybe'], altDates: ALT }).ok).toBe(true)
+    expect(altOf(view().data)).toEqual([])
+  })
+
+  test('送らない前の版の画面からの回答は、空として保存する', () => {
+    expect(vote(ALICE).ok).toBe(true)
+    expect(altOf(view().data)).toEqual([])
+  })
+
+  test.each([
+    { altDates: '2026-12-25' },
+    { altDates: [{ date: '2026-12-25' }] },
+    { altDates: [{ date: '12/25', time: '' }] },
+    { altDates: [{ date: '2026-13-01', time: '' }] },
+    { altDates: [{ date: '2026-12-25', time: '25:00' }] },
+    // 画面の時間は 2 桁で、候補日と同じ書き方になる。1 桁は、候補日との重なりを見逃すので受け付けない。
+    { altDates: [{ date: '2026-12-25', time: '9:00' }] },
+    { altDates: [{ date: '2026-12-25', time: '=1+1' }] },
+    { altDates: [ALT[0], ALT[0]] },
+    { altDates: Array.from({ length: 6 }, (_, i) => ({ date: `2027-01-0${i + 1}`, time: '' })) },
+  ])('不正な都合の良い日は拒否し、回答も保存しない: %j', (extra) => {
+    expect(vote(ALICE, extra).error).toBe('invalid_request')
+    expect(view().data.responses).toEqual([])
+  })
+
+  test('5 件までは受け付ける', () => {
+    const five = Array.from({ length: 5 }, (_, i) => ({ date: `2027-01-0${i + 1}`, time: '' }))
+    expect(vote(ALICE, { altDates: five }).ok).toBe(true)
+    expect(altOf(view().data)).toEqual(five)
+  })
+
+  test('列がない前の版のシートも読め、回答すると見出しが付く', () => {
+    vote(ALICE)
+    const rows = gas.sheets.get('responses')!.rows
+    for (const row of rows) row.length = 6
+    expect(altOf(view().data)).toEqual([])
+    vote(BOB, { name: 'はなこ', altDates: ALT })
+    expect(rows[0][6]).toBe('altDates')
+    expect(view().data.responses.map((r: { altDates: unknown }) => r.altDates)).toEqual([[], ALT])
+  })
+
+  test('手で書き換えられて読めない値は、空として返す', () => {
+    vote(ALICE, { altDates: ALT })
+    const rows = gas.sheets.get('responses')!.rows
+    for (const broken of ['壊れた値', '{}', '[{"date":"x"}]']) {
+      rows[1][6] = broken
+      expect(altOf(view().data)).toEqual([])
+    }
+  })
+
+  test('候補日を変えても、都合の良い日は残る', () => {
+    vote(ALICE, { altDates: ALT })
+    call('updateEvent', { ownerKey: KEY, eventId: EVENT, title: '忘年会', dates: ['12/18', '12/19', '12/25(金) 19:00'], previousDates: ['12/18', '12/19'] })
+    expect(altOf(view().data)).toEqual(ALT)
   })
 })
 

@@ -18,15 +18,17 @@ var SHEETS = {
   events: { name: 'events', header: ['id', 'title', 'dates', 'showResponses', 'closed', 'createdAt', 'budget'] },
   responses: {
     name: 'responses',
-    header: ['eventId', 'responseId', 'name', 'answers', 'editTokenHash', 'updatedAt'],
+    header: ['eventId', 'responseId', 'name', 'answers', 'editTokenHash', 'updatedAt', 'altDates'],
   },
 };
 
-var LIMITS = { title: 60, name: 20, dateLabel: 40, dates: 20, events: 200, responses: 100, body: 5000 };
+var LIMITS = { title: 60, name: 20, dateLabel: 40, dates: 20, altDates: 5, events: 200, responses: 100, body: 5000 };
 var ANSWERS = ['yes', 'maybe', 'no'];
 /** 一人当たりの予定金額 (円) の選択肢。画面の src/budget.ts とそろえる。 */
 var BUDGETS = [2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000, 10000, 12000, 15000, 20000];
 var BUDGET_COLUMN = 7;
+/** × を付けた人が選んだ「都合の良い日」の列 (responses シート)。 */
+var ALT_DATES_COLUMN = 7;
 
 // ---- スプレッドシートのメニュー ----
 
@@ -284,6 +286,8 @@ function getEvent_(request) {
     mine: mine,
     // 非公開の会では、他の人の回答を返さない。
     responses: event.showResponses ? responses.map(publicResponse_) : null,
+    // 画面が、都合の良い日を送れる版かどうかを見分けるための印。前の版は返さない。
+    acceptsAltDates: true,
   };
 }
 
@@ -306,10 +310,20 @@ function submitResponse_(request) {
       return ANSWERS.indexOf(a) !== -1;
     });
   if (!validAnswers) fail_('invalid_request');
+  var altDates = requireAltDates_(request.altDates, answers);
 
   var sheet = sheet_(SHEETS.responses);
   var rows = readRows_(sheet);
-  var values = [event.id, responseId, name, JSON.stringify(answers), hash_(editToken), new Date().toISOString()];
+  var values = [
+    event.id,
+    responseId,
+    name,
+    JSON.stringify(answers),
+    hash_(editToken),
+    new Date().toISOString(),
+    JSON.stringify(altDates),
+  ];
+  ensureAltDatesHeader_(sheet);
   var count = 0;
   for (var i = 0; i < rows.length; i++) {
     if (rows[i][0] !== event.id) continue;
@@ -444,6 +458,38 @@ function requireDates_(value) {
   return dates;
 }
 
+/**
+ * × を付けた人が選んだ「都合の良い日」。{ date: '2026-12-20', time: '19:00' } の配列。time の '' は指定なし。
+ * 前の版の画面は送らないので、省略は空にする。× が 1 つもない回答では、送られても保存しない。
+ */
+function requireAltDates_(value, answers) {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > LIMITS.altDates) fail_('invalid_request');
+  var altDates = value.map(function (a) {
+    if (!isAltDate_(a)) fail_('invalid_request');
+    return { date: a.date, time: a.time };
+  });
+  var keys = altDates.map(function (a) {
+    return a.date + ' ' + a.time;
+  });
+  var duplicated = keys.some(function (k, i) {
+    return keys.indexOf(k) !== i;
+  });
+  if (duplicated) fail_('invalid_request');
+  return answers.indexOf('no') === -1 ? [] : altDates;
+}
+
+function isAltDate_(a) {
+  return (
+    !!a &&
+    typeof a === 'object' &&
+    typeof a.date === 'string' &&
+    /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(a.date) &&
+    typeof a.time === 'string' &&
+    /^(([01]\d|2[0-3]):[0-5]\d)?$/.test(a.time)
+  );
+}
+
 /** 保存する値を返す。未定は ''。 */
 function requireBudget_(value) {
   if (value === undefined || value === null) return '';
@@ -480,6 +526,11 @@ function sheet_(spec) {
 /** 前の版で作ったシートには金額の見出しがないので、書き足す。 */
 function ensureBudgetHeader_(sheet) {
   writeCell_(sheet, 1, BUDGET_COLUMN, 'budget');
+}
+
+/** 前の版で作ったシートには「都合の良い日」の見出しがないので、書き足す。 */
+function ensureAltDatesHeader_(sheet) {
+  writeCell_(sheet, 1, ALT_DATES_COLUMN, 'altDates');
 }
 
 /** 見出し行を除いた全行を返す。 */
@@ -556,13 +607,27 @@ function listResponses_(eventId) {
         name: String(row[2]),
         answers: JSON.parse(row[3]),
         editTokenHash: String(row[4]),
+        altDates: readAltDates_(row[ALT_DATES_COLUMN - 1]),
       };
     });
 }
 
+/** 前の版で保存した行 (空欄) や、手で書き換えられて読めない値は、空にする。 */
+function readAltDates_(cell) {
+  try {
+    var value = JSON.parse(String(cell === undefined || cell === null ? '' : cell) || '[]');
+    if (!Array.isArray(value)) return [];
+    return value.filter(isAltDate_).map(function (a) {
+      return { date: a.date, time: a.time };
+    });
+  } catch (err) {
+    return [];
+  }
+}
+
 /** 編集用の鍵のハッシュは、外に返さない。 */
 function publicResponse_(r) {
-  return { responseId: r.responseId, name: r.name, answers: r.answers };
+  return { responseId: r.responseId, name: r.name, answers: r.answers, altDates: r.altDates };
 }
 
 function withLock_(fn, flush) {

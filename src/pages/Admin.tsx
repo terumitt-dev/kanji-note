@@ -1,6 +1,9 @@
 import { useCallback, useEffect } from 'hono/jsx/dom'
 import { useState } from '../state.ts'
+import { groupAltDates } from '../altDates.ts'
 import { callGas, GasError } from '../api.ts'
+import { MAX_DATES, toIsoDate } from '../calendar.ts'
+import { AltDateList } from '../components/AltDateList.tsx'
 import { BudgetSelect } from '../components/BudgetSelect.tsx'
 import { CopyField } from '../components/CopyField.tsx'
 import { DecisionMessage } from '../components/DecisionMessage.tsx'
@@ -56,6 +59,29 @@ export function Admin({ gasId, eventId }: { gasId: string; eventId: string }) {
     run(load)
   }
 
+  /** × の人が選んだ都合の良い日を、候補日の最後に足す。回答は Apps Script が候補日の文字で対応させる。 */
+  const addCandidate = (event: Loaded['event'], label: string) => {
+    const message = `「${label}」を候補日に足しますか？\nこの日は全員が未回答 (−) になります。参加者に招待状の URL から答え直してもらってください。`
+    if (!confirm(message)) return
+    run(async () => {
+      try {
+        await callGas(gasId, 'updateEvent', {
+          ownerKey,
+          eventId,
+          title: event.title,
+          dates: [...event.dates, label],
+          previousDates: event.dates,
+        })
+      } catch (e) {
+        // 「やめる」を案内する文は、この操作には合わないので、読み直してから別の文にする。
+        if (!(e instanceof GasError && e.code === 'dates_changed')) throw e
+        await load()
+        throw new Error('別の端末で候補日が変わっていたので、最新の状態にしました。もう一度確かめてから押してください。')
+      }
+      await load()
+    })
+  }
+
   const deleteEvent = (title: string) => {
     const message = `「${title}」を削除しますか？\n回答もすべて消えます。元に戻せません。\nこの端末の集金データも消えます。`
     if (!confirm(message)) return
@@ -72,6 +98,8 @@ export function Admin({ gasId, eventId }: { gasId: string; eventId: string }) {
       location.hash = '#/'
     })
   }
+
+  const altGroups = data ? groupAltDates(data.responses, data.event.dates, toIsoDate(new Date())) : []
 
   return (
     <>
@@ -122,6 +150,26 @@ export function Admin({ gasId, eventId }: { gasId: string; eventId: string }) {
               )}
             />
           </Card>
+          {altGroups.length > 0 && (
+            <Card title="× の人の都合の良い日">
+              <AltDateList
+                groups={altGroups}
+                action={(g) => (
+                  <Button
+                    variant="sub"
+                    className="shrink-0"
+                    disabled={busy || data.event.dates.length >= MAX_DATES}
+                    onClick={() => addCandidate(data.event, g.label)}
+                  >
+                    候補日に足す
+                  </Button>
+                )}
+              />
+              {data.event.dates.length >= MAX_DATES && (
+                <p className="text-sm">候補日が {MAX_DATES} 件あるので、これ以上は足せません。</p>
+              )}
+            </Card>
+          )}
           <Button
             variant="sub"
             disabled={busy}
