@@ -6,8 +6,10 @@ import { budgetLabel } from '../budget.ts'
 import { MAX_ALT_DATES, type Picked, toIsoDate } from '../calendar.ts'
 import { AltDateList } from '../components/AltDateList.tsx'
 import { DatePicker } from '../components/DatePicker.tsx'
+import { FoodsForm } from '../components/FoodsForm.tsx'
 import { MARKS, ResultTable } from '../components/ResultTable.tsx'
 import { Button, Card, ErrorText } from '../components/ui.tsx'
+import { emptyFoodsInput, type FoodsInput, foodsToInput, inputToFoods } from '../foods.ts'
 import { randomId } from '../ids.ts'
 import { loadEditKey, saveEditKey } from '../storage.ts'
 import { useAsyncAction } from '../useAsyncAction.ts'
@@ -25,6 +27,8 @@ export function Vote({ gasId, eventId }: { gasId: string; eventId: string }) {
   // × を付けた人が選ぶ、都合の良い日。
   const [altPicked, setAltPicked] = useState<Picked[]>([])
   const [altTime, setAltTime] = useState('')
+  // アレルギー・苦手な食べ物・食べたいもの。
+  const [foods, setFoods] = useState<FoodsInput>(emptyFoodsInput())
   const [sent, setSent] = useState(false)
   const loading = useAsyncAction()
   const sending = useAsyncAction()
@@ -42,6 +46,7 @@ export function Vote({ gasId, eventId }: { gasId: string; eventId: string }) {
         .map((a) => ({ date: a.date, time: a.time })),
     )
     setAltTime('')
+    setFoods(foodsToInput(loaded.mine?.foods))
   }, [gasId, eventId])
 
   const { run: runLoading } = loading
@@ -66,7 +71,7 @@ export function Vote({ gasId, eventId }: { gasId: string; eventId: string }) {
       </>
     )
   }
-  const { event, mine, responses, acceptsAltDates } = data
+  const { event, mine, responses, acceptsAltDates, acceptsFoods } = data
   const hasNo = answers.includes('no')
   // 古い Apps Script は都合の良い日を保存しないので、選ぶ欄を出さない。
   const asksAltDates = acceptsAltDates === true && hasNo
@@ -99,6 +104,7 @@ export function Vote({ gasId, eventId }: { gasId: string; eventId: string }) {
         answers: answers as Answer[],
         dates: event.dates,
         ...(acceptsAltDates ? { altDates } : {}),
+        ...(acceptsFoods ? { foods: inputToFoods(foods) } : {}),
       })
       setSent(true)
       await load()
@@ -161,6 +167,8 @@ export function Vote({ gasId, eventId }: { gasId: string; eventId: string }) {
                 />
               </div>
             )}
+            {/* 古い Apps Script は食事のことを保存しないので、答える欄を出さない。 */}
+            {acceptsFoods === true && <FoodsForm value={foods} onChange={setFoods} />}
             <ErrorText message={sending.error} />
             <Button type="submit" disabled={sending.busy}>
               {sending.busy ? '送信中…' : mine ? '返事を書き直す' : '返事を送る'}

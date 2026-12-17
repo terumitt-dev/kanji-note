@@ -13,6 +13,8 @@ import { decodeModules, modulesFromSvg } from './qrDecode.ts'
 const KEY = 'a'.repeat(64)
 const EVENT = '1'.repeat(32)
 const ALICE = { responseId: '2'.repeat(32), editToken: '3'.repeat(32) }
+const BOB = { responseId: '4'.repeat(32), editToken: '5'.repeat(32) }
+const CAROL = { responseId: '6'.repeat(32), editToken: '7'.repeat(32) }
 
 let gas: ReturnType<typeof createFakeGas>
 const call = (action: string, params: object) => JSON.parse(gas.post(JSON.stringify({ ...params, action })))
@@ -459,7 +461,6 @@ test('幹事の画面で、「ごめん」の人の都合の良い日を候補�
 
 test('都合の良い日が候補日に足されたあとも、選び直さずに答え直せる', async () => {
   const date = daysLater(10)
-  const BOB = { responseId: '4'.repeat(32), editToken: '5'.repeat(32) }
   call('submitResponse', { eventId: EVENT, ...BOB, name: 'はなこ', answers: ['yes', 'no'], altDates: [{ date, time: '19:00' }] })
   const added = call('getEventAsOwner', { ownerKey: KEY, eventId: EVENT }).data
   const [, m, d] = date.split('-').map(Number)
@@ -483,4 +484,147 @@ test('都合の良い日が候補日に足されたあとも、選び直さず�
   const saved = call('getEventAsOwner', { ownerKey: KEY, eventId: EVENT }).data.responses.find((r: { name: string }) => r.name === 'はなこ')
   expect(saved.answers).toEqual(['yes', 'no', 'yes'])
   expect(saved.altDates).toEqual([])
+})
+
+/** ラベルの文字で入力欄 (チェック欄、文の欄) を探す。 */
+const fieldByLabel = (text: string) =>
+  [...container.querySelectorAll('label')].find((l) => l.textContent?.trim().startsWith(text))!.querySelector('input') as HTMLInputElement
+
+async function typeInto(label: string, value: string) {
+  const input = fieldByLabel(label)
+  input.value = value
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+  await tick()
+}
+
+const foodsOf = (name: string) =>
+  call('getEventAsOwner', { ownerKey: KEY, eventId: EVENT }).data.responses.find((r: { name: string }) => r.name === name)
+    ?.foods
+
+test('食事のことを答えて送れ、書き直す画面にも残り、ほかの人の画面には出ない', async () => {
+  localStorage.clear()
+  location.hash = `#/e?g=mock&e=${EVENT}`
+  mount(<App />)
+  await waitFor(() => !!buttonByText('返事を送る'))
+  await answerYesNo('はなこ')
+  expect(container.textContent).toContain('食事のこと (答えなくても送れます)')
+  expect(container.textContent).toContain('この会を作った人にだけ伝わります')
+
+  fieldByLabel('えび').click()
+  await tick()
+  fieldByLabel('卵').click()
+  await tick()
+  await typeInto('その他のアレルギー・苦手な食べ物', 'ピーマン')
+  await typeInto('食べたいもの', '刺身')
+  buttonByText('返事を送る').click()
+  await waitFor(() => container.textContent!.includes('しかと承りました'))
+
+  expect(foodsOf('はなこ')).toEqual({ allergies: ['えび', '卵'], dislikes: 'ピーマン', wants: '刺身' })
+  // 書き直す画面に、送った内容が残っている。
+  await waitFor(() => !!buttonByText('返事を書き直す'))
+  expect(fieldByLabel('えび').checked).toBe(true)
+  expect(fieldByLabel('卵').checked).toBe(true)
+  expect(fieldByLabel('小麦').checked).toBe(false)
+  expect(fieldByLabel('その他のアレルギー・苦手な食べ物').value).toBe('ピーマン')
+  expect(fieldByLabel('食べたいもの').value).toBe('刺身')
+  // 公開する会でも、画面の表や一覧に食事のことは出ない。
+  expect(container.textContent).not.toContain('刺身')
+  const afterForm = container.textContent!.split('みんなの都合')[1]
+  expect(afterForm).not.toContain('ピーマン')
+  expect(afterForm).not.toContain('えび')
+})
+
+test('「アレルギーは特になし」を選ぶと、ほかの選択は外れ、品目を選ぶと特になしは外れる', async () => {
+  localStorage.clear()
+  location.hash = `#/e?g=mock&e=${EVENT}`
+  mount(<App />)
+  await waitFor(() => !!buttonByText('返事を送る'))
+  await answerYesNo('はなこ')
+  fieldByLabel('えび').click()
+  await tick()
+  fieldByLabel('アレルギーは特になし').click()
+  await tick()
+  expect(fieldByLabel('アレルギーは特になし').checked).toBe(true)
+  expect(fieldByLabel('えび').checked).toBe(false)
+  fieldByLabel('小麦').click()
+  await tick()
+  expect(fieldByLabel('アレルギーは特になし').checked).toBe(false)
+  fieldByLabel('小麦').click()
+  await tick()
+  fieldByLabel('アレルギーは特になし').click()
+  await tick()
+  buttonByText('返事を送る').click()
+  await waitFor(() => container.textContent!.includes('しかと承りました'))
+  expect(foodsOf('はなこ')).toEqual({ allergies: [], dislikes: '', wants: '' })
+})
+
+test('食事のことを何も答えなくても送れる (答えていない)', async () => {
+  localStorage.clear()
+  location.hash = `#/e?g=mock&e=${EVENT}`
+  mount(<App />)
+  await waitFor(() => !!buttonByText('返事を送る'))
+  await answerYesNo('はなこ')
+  buttonByText('返事を送る').click()
+  await waitFor(() => container.textContent!.includes('しかと承りました'))
+  expect(foodsOf('はなこ')).toBeNull()
+})
+
+test('幹事の画面に、全員分の食事のことと、お店に伝える文のコピーが出る', async () => {
+  call('submitResponse', {
+    eventId: EVENT,
+    ...ALICE,
+    name: 'たろう',
+    answers: ['yes', 'no'],
+    foods: { allergies: ['えび'], dislikes: 'ピーマン', wants: '刺身' },
+  })
+  call('submitResponse', {
+    eventId: EVENT,
+    ...BOB,
+    name: 'はなこ',
+    answers: ['yes', 'yes'],
+    foods: { allergies: [], dislikes: '', wants: '' },
+  })
+  call('submitResponse', { eventId: EVENT, ...CAROL, name: 'じろう', answers: ['yes', 'yes'] })
+  let copied = ''
+  vi.stubGlobal('navigator', { clipboard: { writeText: async (t: string) => void (copied = t) } })
+  location.hash = `#/admin?g=mock&e=${EVENT}`
+  mount(<App />)
+  await waitFor(() => container.textContent!.includes('食事のこと'))
+  const text = container.textContent!
+  expect(text).toContain('えび：たろう (1人)')
+  expect(text).toContain('アレルギーなし：はなこ')
+  expect(text).toContain('アレルギーは未回答：じろう')
+  expect(text).toContain('たろう：ピーマン')
+  expect(text).toContain('たろう：刺身')
+  expect(text).toContain('お店には、必ず直接確認してください')
+
+  buttonByText('お店に伝える文をコピー').click()
+  await waitFor(() => copied !== '')
+  expect(copied).toContain('【忘年会】食事のこと')
+  expect(copied).toContain('・えび：たろう')
+  expect(copied).toContain('アレルギーなし：はなこ')
+})
+
+test('古い Apps Script では、食事のことを聞かず、幹事の画面にも欄を出さない', async () => {
+  vi.stubGlobal('fetch', async (_url: string, init: { body: string }) => {
+    const result = JSON.parse(gas.post(init.body))
+    if (result.data) {
+      delete result.data.acceptsFoods
+      for (const r of result.data.responses ?? []) delete r.foods
+      if (result.data.mine) delete result.data.mine.foods
+    }
+    return new Response(JSON.stringify(result))
+  })
+  localStorage.clear()
+  location.hash = `#/e?g=mock&e=${EVENT}`
+  mount(<App />)
+  await waitFor(() => !!buttonByText('返事を送る'))
+  expect(container.textContent).not.toContain('食事のこと')
+  unmount()
+
+  asAnotherDevice()
+  location.hash = `#/admin?g=mock&e=${EVENT}`
+  mount(<App />)
+  await waitFor(() => !!buttonByText('この会を削除する'))
+  expect(container.textContent).not.toContain('食事のこと')
 })

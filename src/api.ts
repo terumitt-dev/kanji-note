@@ -13,10 +13,21 @@ export type EventInfo = {
 /** × を付けた人が選んだ「都合の良い日」。date は "2026-12-20"、time の '' は時間の指定なし。 */
 export type AltDate = { date: string; time: string }
 /**
- * '' は未回答。会を作ったあとに足した候補日では、回答し直すまで '' になる。
- * altDates は、古い Apps Script では返らない。
+ * 食事のこと。allergies の null は「答えていない」、[] は「特になし」。
+ * 会を作った人と、回答した本人にだけ返る (ほかの参加者には返らない)。
  */
-export type VoteResponse = { responseId: string; name: string; answers: (Answer | '')[]; altDates?: AltDate[] }
+export type Foods = { allergies: string[] | null; dislikes: string; wants: string }
+/**
+ * '' は未回答。会を作ったあとに足した候補日では、回答し直すまで '' になる。
+ * altDates と foods は、古い Apps Script では返らない。foods の null は、食事のことを答えていない。
+ */
+export type VoteResponse = {
+  responseId: string
+  name: string
+  answers: (Answer | '')[]
+  altDates?: AltDate[]
+  foods?: Foods | null
+}
 export type EventSummary = { id: string; title: string; closed: boolean }
 
 type Actions = {
@@ -40,6 +51,8 @@ type Actions = {
       responses: VoteResponse[] | null
       /** 都合の良い日を保存できる Apps Script なら true。古い Apps Script は返さない。 */
       acceptsAltDates?: boolean
+      /** 食事のことを保存できる Apps Script なら true。古い Apps Script は返さない。 */
+      acceptsFoods?: boolean
     },
   ]
   getEventAsOwner: [{ ownerKey: string; eventId: string }, { event: EventInfo; responses: VoteResponse[] }]
@@ -54,6 +67,8 @@ type Actions = {
       dates: string[]
       /** × がある回答だけ。× がなければ、Apps Script は保存しない。 */
       altDates?: AltDate[]
+      /** 食事のこと。答えていなければ、全部空の値 (allergies は null) を送る。 */
+      foods?: Foods
     },
     object,
   ]

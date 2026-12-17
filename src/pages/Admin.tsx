@@ -2,10 +2,12 @@ import { useCallback, useEffect } from 'hono/jsx/dom'
 import { useState } from '../state.ts'
 import { groupAltDates } from '../altDates.ts'
 import { callGas, GasError } from '../api.ts'
+import { summarizeFoods } from '../foods.ts'
 import { MAX_DATES, toIsoDate } from '../calendar.ts'
 import { AltDateList } from '../components/AltDateList.tsx'
 import { BudgetSelect } from '../components/BudgetSelect.tsx'
 import { CopyField } from '../components/CopyField.tsx'
+import { FoodsSummary } from '../components/FoodsSummary.tsx'
 import { DecisionMessage } from '../components/DecisionMessage.tsx'
 import { EditEvent } from '../components/EditEvent.tsx'
 import { ResultTable } from '../components/ResultTable.tsx'
@@ -100,6 +102,8 @@ export function Admin({ gasId, eventId }: { gasId: string; eventId: string }) {
   }
 
   const altGroups = data ? groupAltDates(data.responses, data.event.dates, toIsoDate(new Date())) : []
+  // 古い Apps Script は食事のことを返さない (foods の項目がない)。そのときは欄を出さない。
+  const showFoods = !!data && data.responses.length > 0 && data.responses.some((r) => r.foods !== undefined)
 
   return (
     <>
@@ -150,6 +154,7 @@ export function Admin({ gasId, eventId }: { gasId: string; eventId: string }) {
               )}
             />
           </Card>
+          {showFoods && <FoodsSummary title={data.event.title} summary={summarizeFoods(data.responses)} />}
           {altGroups.length > 0 && (
             <Card title="「ごめん」の人の都合の良い日">
               <AltDateList
