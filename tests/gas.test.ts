@@ -418,6 +418,129 @@ describe('会の一覧・変更・削除 (どの端末からでも同じ)', () =
   })
 })
 
+describe('食事のこと (アレルギー・苦手な食べ物・食べたいもの)', () => {
+  const FOODS = { allergies: ['えび', '卵'], dislikes: 'ピーマン', wants: '刺身' }
+  const ownerView = () => call('getEventAsOwner', { ownerKey: KEY, eventId: EVENT }).data.responses
+  const foodsInSheet = () => gas.sheets.get('responses')!.rows.map((row) => row[7])
+
+  beforeEach(() => {
+    create()
+  })
+
+  test('保存して、会を作った人と本人にだけ返す。ほかの参加者には返さない', () => {
+    expect(vote(ALICE, { foods: FOODS }).ok).toBe(true)
+    expect(vote(BOB, { name: 'はなこ', foods: { allergies: [], dislikes: '', wants: 'うどん' } }).ok).toBe(true)
+    // 会を作った人には、全員分。
+    expect(ownerView().map((r: { foods: unknown }) => r.foods)).toEqual([
+      FOODS,
+      { allergies: [], dislikes: '', wants: 'うどん' },
+    ])
+    // 本人には、自分の分だけ。
+    expect(view(ALICE).data.mine.foods).toEqual(FOODS)
+    // 公開する会でも、一覧には食事のことを入れない。
+    for (const r of view().data.responses) expect('foods' in r).toBe(false)
+    expect(JSON.stringify(view(ALICE).data.responses)).not.toContain('えび')
+    expect(JSON.stringify(view(ALICE).data.responses)).not.toContain('ピーマン')
+    expect(JSON.stringify(view().data)).not.toContain('刺身')
+  })
+
+  test('他人の編集用の鍵では、本人の分も返さない', () => {
+    vote(ALICE, { foods: FOODS })
+    expect(view({ ...ALICE, editToken: BOB.editToken }).data.mine).toBeNull()
+  })
+
+  test('保存できる版だという印を返す', () => {
+    expect(view().data.acceptsFoods).toBe(true)
+  })
+
+  test('書き直すと上書きされ、行は増えない', () => {
+    vote(ALICE, { foods: FOODS })
+    vote(ALICE, { foods: { allergies: null, dislikes: '', wants: 'そば' } })
+    expect(ownerView()).toHaveLength(1)
+    expect(ownerView()[0].foods).toEqual({ allergies: null, dislikes: '', wants: 'そば' })
+  })
+
+  test('食事のことを送らない前の画面から書き直されても、保存してある内容は消えない', () => {
+    vote(ALICE, { foods: FOODS })
+    expect(vote(ALICE, { answers: ['maybe', 'yes'] }).ok).toBe(true)
+    expect(ownerView()[0].answers).toEqual(['maybe', 'yes'])
+    expect(ownerView()[0].foods).toEqual(FOODS)
+    // 今の画面は、何も答えていないことも送る。そのときは、消える。
+    vote(ALICE, { foods: { allergies: null, dislikes: '', wants: '' } })
+    expect(ownerView()[0].foods).toBeNull()
+  })
+
+  test('前の画面から書き直しても、まだ食事のことがない行はそのまま空', () => {
+    vote(ALICE)
+    vote(ALICE, { answers: ['no', 'no'] })
+    expect(ownerView()[0].foods).toBeNull()
+  })
+
+  test('何も答えていなければ保存せず、null (答えていない) として返す', () => {
+    vote(ALICE, { foods: { allergies: null, dislikes: ' ', wants: '' } })
+    expect(ownerView()[0].foods).toBeNull()
+    expect(foodsInSheet().at(-1)).toBe('')
+  })
+
+  test('前の画面が食事のことを送らなくても、回答は保存され、null になる', () => {
+    expect(vote(ALICE).ok).toBe(true)
+    expect(ownerView()[0].foods).toBeNull()
+    expect(view(ALICE).data.mine.foods).toBeNull()
+  })
+
+  test('前の版で作った行 (食事のことの列がない) も読める', () => {
+    vote(ALICE)
+    const row = gas.sheets.get('responses')!.rows.at(-1)!
+    row.length = 6
+    expect(ownerView()[0].foods).toBeNull()
+  })
+
+  test('壊れた値や手で書き換えた値は、安全な形に直して返す', () => {
+    vote(ALICE, { foods: FOODS })
+    const row = gas.sheets.get('responses')!.rows.at(-1)!
+    row[7] = JSON.stringify({ allergies: ['えび', 'ひみつ', 'えび'], dislikes: 5, wants: 'a'.repeat(300) })
+    expect(ownerView()[0].foods).toEqual({ allergies: ['えび'], dislikes: '', wants: 'a'.repeat(100) })
+    row[7] = '{こわれた'
+    expect(ownerView()[0].foods).toBeNull()
+    row[7] = '[1]'
+    expect(ownerView()[0].foods).toBeNull()
+  })
+
+  test('見出しを書き足す', () => {
+    vote(ALICE, { foods: FOODS })
+    expect(gas.sheets.get('responses')!.rows[0][7]).toBe('foods')
+  })
+
+  test.each([
+    ['選択肢にないアレルギー', { allergies: ['ひみつ'], dislikes: '', wants: '' }],
+    ['アレルギーの重複', { allergies: ['えび', 'えび'], dislikes: '', wants: '' }],
+    ['アレルギーが配列でない', { allergies: 'えび', dislikes: '', wants: '' }],
+    ['アレルギーの項目がない', { dislikes: '', wants: '' }],
+    ['長すぎる苦手な食べ物', { allergies: null, dislikes: 'あ'.repeat(101), wants: '' }],
+    ['長すぎる食べたいもの', { allergies: null, dislikes: '', wants: 'あ'.repeat(101) }],
+    ['改行を含む文', { allergies: null, dislikes: 'a\nb', wants: '' }],
+    ['文でない値', { allergies: null, dislikes: 1, wants: '' }],
+    ['配列', []],
+    ['文字列', 'えび'],
+  ])('形の違う値は拒否する: %s', (_name, foods) => {
+    expect(vote(ALICE, { foods })).toEqual({ ok: false, error: 'invalid_request' })
+    expect(ownerView()).toHaveLength(0)
+  })
+
+  test('100 文字までの文と、= で始まる文は受け付け、数式にならない形で保存する', () => {
+    const foods = { allergies: null, dislikes: '=SUM(A1)', wants: 'あ'.repeat(100) }
+    expect(vote(ALICE, { foods }).ok).toBe(true)
+    expect(ownerView()[0].foods).toEqual(foods)
+    expect(String(foodsInSheet().at(-1)).startsWith('{')).toBe(true)
+  })
+
+  test('候補日を変えても、食事のことは消えない', () => {
+    vote(ALICE, { foods: FOODS })
+    call('updateEvent', { ownerKey: KEY, eventId: EVENT, title: '忘年会', dates: ['12/18', '12/20'], previousDates: ['12/18', '12/19'] })
+    expect(ownerView()[0].foods).toEqual(FOODS)
+  })
+})
+
 describe('別の端末につなぐ合言葉', () => {
   const makeCode = () => call('createConnectCode', { ownerKey: KEY }).data.code as string
   const redeem = (code: unknown) => call('redeemConnectCode', { code })

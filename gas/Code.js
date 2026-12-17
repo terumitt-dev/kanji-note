@@ -18,17 +18,31 @@ var SHEETS = {
   events: { name: 'events', header: ['id', 'title', 'dates', 'showResponses', 'closed', 'createdAt', 'budget'] },
   responses: {
     name: 'responses',
-    header: ['eventId', 'responseId', 'name', 'answers', 'editTokenHash', 'updatedAt', 'altDates'],
+    header: ['eventId', 'responseId', 'name', 'answers', 'editTokenHash', 'updatedAt', 'altDates', 'foods'],
   },
 };
 
-var LIMITS = { title: 60, name: 20, dateLabel: 40, dates: 20, altDates: 5, events: 200, responses: 100, body: 5000 };
+var LIMITS = {
+  title: 60,
+  name: 20,
+  dateLabel: 40,
+  dates: 20,
+  altDates: 5,
+  foodText: 100,
+  events: 200,
+  responses: 100,
+  body: 5000,
+};
 var ANSWERS = ['yes', 'maybe', 'no'];
 /** 一人当たりの予定金額 (円) の選択肢。画面の src/budget.ts とそろえる。 */
 var BUDGETS = [2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000, 10000, 12000, 15000, 20000];
 var BUDGET_COLUMN = 7;
 /** × を付けた人が選んだ「都合の良い日」の列 (responses シート)。 */
 var ALT_DATES_COLUMN = 7;
+/** 食事のこと (アレルギー・苦手な食べ物・食べたいもの) の列 (responses シート)。 */
+var FOODS_COLUMN = 8;
+/** アレルギーの選択肢。消費者庁が表示を義務づけている 8 品目。画面の src/foods.ts とそろえる。 */
+var ALLERGENS = ['えび', 'かに', 'くるみ', '小麦', 'そば', '卵', '乳', '落花生'];
 
 // ---- スプレッドシートのメニュー ----
 
@@ -144,7 +158,7 @@ var ACTIONS = {
     read: true,
     run: function (request) {
       var found = findEvent_(request.eventId);
-      return { event: found.event, responses: listResponses_(found.event.id).map(publicResponse_) };
+      return { event: found.event, responses: listResponses_(found.event.id).map(ownerResponse_) };
     },
   },
   getEvent: { read: true, run: getEvent_ },
@@ -278,7 +292,8 @@ function getEvent_(request) {
   var mine = null;
   responses.forEach(function (r) {
     if (r.responseId === request.responseId && isTokenOf_(r, request.editToken)) {
-      mine = publicResponse_(r);
+      // 本人には、自分が送った食事のことも返す (書き直す画面に出すため)。ほかの人の分は返さない。
+      mine = ownerResponse_(r);
     }
   });
   return {
@@ -288,6 +303,8 @@ function getEvent_(request) {
     responses: event.showResponses ? responses.map(publicResponse_) : null,
     // 画面が、都合の良い日を送れる版かどうかを見分けるための印。前の版は返さない。
     acceptsAltDates: true,
+    // 食事のことを送れる版かどうかの印。前の版は返さない。
+    acceptsFoods: true,
   };
 }
 
@@ -311,6 +328,7 @@ function submitResponse_(request) {
     });
   if (!validAnswers) fail_('invalid_request');
   var altDates = requireAltDates_(request.altDates, answers);
+  var foods = requireFoods_(request.foods);
 
   var sheet = sheet_(SHEETS.responses);
   var rows = readRows_(sheet);
@@ -322,14 +340,22 @@ function submitResponse_(request) {
     hash_(editToken),
     new Date().toISOString(),
     JSON.stringify(altDates),
+    foods ? JSON.stringify(foods) : '',
   ];
   ensureAltDatesHeader_(sheet);
+  ensureFoodsHeader_(sheet);
   var count = 0;
   for (var i = 0; i < rows.length; i++) {
     if (rows[i][0] !== event.id) continue;
     count++;
     if (rows[i][1] === responseId) {
       if (rows[i][4] !== hash_(editToken)) fail_('forbidden');
+      // 食事のことを送らない前の版の画面から書き直されたときは、保存してある内容を消さない。
+      // 今の画面は、何も答えていなくても foods を送る。
+      if (request.foods === undefined) {
+        var kept = rows[i][FOODS_COLUMN - 1];
+        values[FOODS_COLUMN - 1] = kept === undefined || kept === null ? '' : kept;
+      }
       writeRow_(sheet, i + 2, values);
       return {};
     }
@@ -490,6 +516,39 @@ function isAltDate_(a) {
   );
 }
 
+/**
+ * 食事のこと。{ allergies: ['えび'] | [] | null, dislikes: '', wants: '' }。
+ * allergies の null は「答えていない」、[] は「特になし」。何も答えていなければ null (保存しない)。
+ * 前の版の画面は送らないので、省略は null にする。
+ */
+function requireFoods_(value) {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'object' || Array.isArray(value)) fail_('invalid_request');
+  var allergies = value.allergies;
+  if (allergies !== null) {
+    var valid =
+      Array.isArray(allergies) &&
+      allergies.length <= ALLERGENS.length &&
+      allergies.every(function (a, i) {
+        return ALLERGENS.indexOf(a) !== -1 && allergies.indexOf(a) === i;
+      });
+    if (!valid) fail_('invalid_request');
+  }
+  var dislikes = requireFoodText_(value.dislikes);
+  var wants = requireFoodText_(value.wants);
+  if (allergies === null && !dislikes && !wants) return null;
+  return { allergies: allergies, dislikes: dislikes, wants: wants };
+}
+
+/** 自由に書く文。空でもよい。改行などの制御文字は受け付けない (1 行の入力欄から送られる)。 */
+function requireFoodText_(value) {
+  if (typeof value !== 'string') fail_('invalid_request');
+  var text = value.trim();
+  // セルには JSON ({ で始まる) として入るので、数式にはならない。
+  if (text.length > LIMITS.foodText || /[\u0000-\u001f\u007f]/.test(text)) fail_('invalid_request');
+  return text;
+}
+
 /** 保存する値を返す。未定は ''。 */
 function requireBudget_(value) {
   if (value === undefined || value === null) return '';
@@ -531,6 +590,11 @@ function ensureBudgetHeader_(sheet) {
 /** 前の版で作ったシートには「都合の良い日」の見出しがないので、書き足す。 */
 function ensureAltDatesHeader_(sheet) {
   writeCell_(sheet, 1, ALT_DATES_COLUMN, 'altDates');
+}
+
+/** 前の版で作ったシートには「食事のこと」の見出しがないので、書き足す。 */
+function ensureFoodsHeader_(sheet) {
+  writeCell_(sheet, 1, FOODS_COLUMN, 'foods');
 }
 
 /** 見出し行を除いた全行を返す。 */
@@ -608,6 +672,7 @@ function listResponses_(eventId) {
         answers: JSON.parse(row[3]),
         editTokenHash: String(row[4]),
         altDates: readAltDates_(row[ALT_DATES_COLUMN - 1]),
+        foods: readFoods_(row[FOODS_COLUMN - 1]),
       };
     });
 }
@@ -625,9 +690,36 @@ function readAltDates_(cell) {
   }
 }
 
-/** 編集用の鍵のハッシュは、外に返さない。 */
+/** 前の版で保存した行 (空欄) や、手で書き換えられて読めない値は、null (答えていない) にする。 */
+function readFoods_(cell) {
+  try {
+    var text = String(cell === undefined || cell === null ? '' : cell);
+    if (!text) return null;
+    var value = JSON.parse(text);
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+    var allergies = Array.isArray(value.allergies)
+      ? value.allergies.filter(function (a, i, all) {
+          return ALLERGENS.indexOf(a) !== -1 && all.indexOf(a) === i;
+        })
+      : null;
+    var dislikes = typeof value.dislikes === 'string' ? value.dislikes.slice(0, LIMITS.foodText) : '';
+    var wants = typeof value.wants === 'string' ? value.wants.slice(0, LIMITS.foodText) : '';
+    return { allergies: allergies, dislikes: dislikes, wants: wants };
+  } catch (err) {
+    return null;
+  }
+}
+
+/** 編集用の鍵のハッシュは、外に返さない。食事のこと (アレルギーなど) も、ほかの参加者には返さない。 */
 function publicResponse_(r) {
   return { responseId: r.responseId, name: r.name, answers: r.answers, altDates: r.altDates };
+}
+
+/** 会を作った人と、回答した本人だけに返す。食事のことを含む。 */
+function ownerResponse_(r) {
+  var response = publicResponse_(r);
+  response.foods = r.foods;
+  return response;
 }
 
 function withLock_(fn, flush) {
