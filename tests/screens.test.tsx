@@ -558,12 +558,17 @@ test('「アレルギーは特になし」を選ぶと、ほかの選択は外�
   expect(foodsOf('はなこ')).toEqual({ allergies: [], dislikes: '', wants: '' })
 })
 
-test('食事のことを何も答えなくても送れる (答えていない)', async () => {
+test('食事のことを何も答えなくても送れる。品目を選んで外すと、答えていないに戻る', async () => {
   localStorage.clear()
   location.hash = `#/e?g=mock&e=${EVENT}`
   mount(<App />)
   await waitFor(() => !!buttonByText('返事を送る'))
   await answerYesNo('はなこ')
+  fieldByLabel('えび').click()
+  await tick()
+  fieldByLabel('えび').click()
+  await tick()
+  expect(fieldByLabel('アレルギーは特になし').checked).toBe(false)
   buttonByText('返事を送る').click()
   await waitFor(() => container.textContent!.includes('しかと承りました'))
   expect(foodsOf('はなこ')).toBeNull()

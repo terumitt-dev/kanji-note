@@ -350,6 +350,12 @@ function submitResponse_(request) {
     count++;
     if (rows[i][1] === responseId) {
       if (rows[i][4] !== hash_(editToken)) fail_('forbidden');
+      // 食事のことを送らない前の版の画面から書き直されたときは、保存してある内容を消さない。
+      // 今の画面は、何も答えていなくても foods を送る。
+      if (request.foods === undefined) {
+        var kept = rows[i][FOODS_COLUMN - 1];
+        values[FOODS_COLUMN - 1] = kept === undefined || kept === null ? '' : kept;
+      }
       writeRow_(sheet, i + 2, values);
       return {};
     }

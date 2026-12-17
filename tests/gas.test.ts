@@ -460,6 +460,22 @@ describe('食事のこと (アレルギー・苦手な食べ物・食べたい�
     expect(ownerView()[0].foods).toEqual({ allergies: null, dislikes: '', wants: 'そば' })
   })
 
+  test('食事のことを送らない前の画面から書き直されても、保存してある内容は消えない', () => {
+    vote(ALICE, { foods: FOODS })
+    expect(vote(ALICE, { answers: ['maybe', 'yes'] }).ok).toBe(true)
+    expect(ownerView()[0].answers).toEqual(['maybe', 'yes'])
+    expect(ownerView()[0].foods).toEqual(FOODS)
+    // 今の画面は、何も答えていないことも送る。そのときは、消える。
+    vote(ALICE, { foods: { allergies: null, dislikes: '', wants: '' } })
+    expect(ownerView()[0].foods).toBeNull()
+  })
+
+  test('前の画面から書き直しても、まだ食事のことがない行はそのまま空', () => {
+    vote(ALICE)
+    vote(ALICE, { answers: ['no', 'no'] })
+    expect(ownerView()[0].foods).toBeNull()
+  })
+
   test('何も答えていなければ保存せず、null (答えていない) として返す', () => {
     vote(ALICE, { foods: { allergies: null, dislikes: ' ', wants: '' } })
     expect(ownerView()[0].foods).toBeNull()
