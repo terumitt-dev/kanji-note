@@ -23,28 +23,28 @@ tolerations:
 steps:
   # node_modules は作業ディレクトリに入るので、後のステップでも使える。
   - name: install
-    image: node:24.22.3-bookworm-slim
+    image: node:24.24.0-bookworm-slim
     commands:
       - npm ci --no-audit --no-fund
 
   - name: lint
-    image: node:24.22.3-bookworm-slim
+    image: node:24.24.0-bookworm-slim
     commands:
       - npm run lint
 
   - name: test
-    image: node:24.22.3-bookworm-slim
+    image: node:24.24.0-bookworm-slim
     commands:
       - npm test
 
   - name: build
-    image: node:24.22.3-bookworm-slim
+    image: node:24.24.0-bookworm-slim
     commands:
       - npm run build
 
   # シークレットを使うのは、このステップだけ。PR のビルドでは動かさない。
   - name: deploy
-    image: node:24.22.3-bookworm-slim
+    image: node:24.24.0-bookworm-slim
     environment:
       CLOUDFLARE_API_TOKEN:
         from_secret: CLOUDFLARE_API_TOKEN
@@ -62,7 +62,7 @@ steps:
   # 公開した画面が、ビルドしたとおりに配られているかを確認する。
   # 失敗しても、公開は取り消されない。
   - name: verify
-    image: node:24.22.3-bookworm-slim
+    image: node:24.24.0-bookworm-slim
     commands:
       - node scripts/verify-deploy.mjs https://kanji.go-lilaregard.com/
     when:
